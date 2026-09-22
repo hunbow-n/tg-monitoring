@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AIANT Monitor</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<body>
+<header>
+  <strong>AIANT <span>Monitor</span></strong>
+  <nav>
+    <a href="#connection">Подключение</a><a href="#read">Сообщения</a><a href="#rules">Правила</a><a href="#findings">Находки</a><a href="#agents">Агенты</a>
+  </nav>
+</header>
+<main>
+  <div class="intro">
+    <p class="eyebrow">ВАШИ ГРУППЫ · ВАШИ ПРАВИЛА</p>
+    <h1>Важное из Telegram.<br>В одном месте.</h1>
+    <p>Подключите аккаунт, выберите группы, опишите промптом, что искать, — программа сама будет читать и присылать находки.</p>
+  </div>
+
+  <div class="grid">
+    <section id="connection">
+      <p class="step">01 / ПОДКЛЮЧЕНИЕ</p>
+      <h2>Ваш аккаунт</h2>
+      <details id="settings">
+        <summary>API-реквизиты приложения</summary>
+        <p>Получите свои реквизиты в API development tools на my.telegram.org. Каждый пользователь подключает свой аккаунт.</p>
+        <form id="configForm">
+          <label>App api_id<input id="apiId" inputmode="numeric" required placeholder="Числовой ID"></label>
+          <label>App api_hash<input id="apiHash" type="password" autocomplete="off" required placeholder="32 символа"></label>
+          <button>Сохранить на этом компьютере</button>
+        </form>
+        <p id="configInfo"></p>
+      </details>
+      <p id="state">Проверяем локальные настройки…</p>
+      <button id="connect">Подключить Telegram</button>
+      <button id="cancel" class="secondary" hidden>Отменить вход</button>
+      <div id="qrbox" hidden>
+        <img id="qr" alt="QR-код подключения Telegram">
+        <p>Telegram на телефоне → Настройки → Устройства → Подключить устройство.</p>
+        <small>QR обновляется автоматически в течение двух минут. После сканирования страница обновится сама.</small>
+      </div>
+      <form id="passwordForm" hidden>
+        <label>Пароль двухфакторной защиты<input id="password" type="password" autocomplete="off" required></label>
+        <button>Подтвердить</button>
+      </form>
+      <p id="error" role="alert"></p>
+      <p class="note">API-реквизиты и сессия остаются на этом компьютере. Сохранённая сессия восстанавливается при запуске программы — это нужно, чтобы правила работали по расписанию. Коды входа сами не запрашиваются.</p>
+    </section>
+
+    <section>
+      <p class="step">02 / ИСТОЧНИКИ</p>
+      <h2>Выбранные группы</h2>
+      <p>Личные диалоги не показываются. Программа читает только отмеченные группы.</p>
+      <button id="groupsLoad" class="secondary" disabled>Изменить список групп</button>
+      <input id="search" placeholder="Найти группу" aria-label="Поиск группы" hidden>
+      <div id="groups"><p class="empty">Список появится после подключения.</p></div>
+      <button id="save" hidden>Сохранить выбор</button>
+      <p id="saved" role="status"></p>
+    </section>
+  </div>
+
+  <section class="wide" id="read">
+    <p class="step">03 / СООБЩЕНИЯ</p>
+    <h2>Что пишут в группах</h2>
+    <div class="toolbar">
+      <label>Группа<select id="readGroup"></select></label>
+      <label>Топик<select id="readTopic" disabled><option value="0">Все топики</option></select></label>
+      <button id="readBtn">Прочитать</button>
+    </div>
+    <div id="messages"></div>
+    <button id="readMore" class="secondary" hidden>Показать ещё</button>
+  </section>
+
+  <section class="wide" id="llmBox">
+    <p class="step">04 / ИИ-ИСПОЛНИТЕЛЬ</p>
+    <h2>Кто разбирает сообщения</h2>
+    <p>Промпт правила выполняет выбранный исполнитель. По умолчанию — локальная модель через Ollama: переписка не покидает компьютер.</p>
+    <form id="llmForm" class="cols">
+      <fieldset>
+        <legend>По умолчанию</legend>
+        <label class="radio"><input type="radio" name="defaultWorker" value="ollama"> Локальная модель (Ollama)</label>
+        <label class="radio"><input type="radio" name="defaultWorker" value="api"> Облачная модель по API-ключу</label>
+        <label class="radio"><input type="radio" name="defaultWorker" value="agent"> Внешний ИИ-агент через API программы</label>
+      </fieldset>
+      <fieldset>
+        <legend>Ollama</legend>
+        <label>Адрес<input id="ollamaUrl" placeholder="http://127.0.0.1:11434"></label>
+        <label>Модель<select id="ollamaModel"></select></label>
+        <label>Контекст, токенов<input id="ollamaCtx" inputmode="numeric"></label>
+      </fieldset>
+      <fieldset>
+        <legend>API (OpenAI-совместимый)</legend>
+        <label>Адрес<input id="apiUrl" placeholder="https://api.openai.com/v1"></label>
+        <label>Модель<input id="apiModel" placeholder="gpt-4.1-mini"></label>
+        <label>Ключ<input id="apiKey" type="password" autocomplete="off" placeholder="sk-…"></label>
+        <small id="apiKeyInfo"></small>
+      </fieldset>
+      <div class="actions"><button>Сохранить</button><span id="llmSaved" role="status"></span></div>
+    </form>
+  </section>
+
+  <section class="wide" id="rules">
+    <p class="step">05 / ПРАВИЛА</p>
+    <h2>Что искать и как часто</h2>
+    <form id="ruleForm" class="rule-form">
+      <label>Название<input id="ruleName" maxlength="120" required placeholder="Например: запросы на разработку"></label>
+      <label>Группа<select id="ruleGroup"></select></label>
+      <label>Топик<select id="ruleTopic"><option value="0">Все топики</option></select></label>
+      <label class="full">Промпт — что искать и что вернуть<textarea id="rulePrompt" rows="5" required placeholder="Найди сообщения, где кто-то ищет подрядчика или исполнителя. Укажи, что нужно, бюджет и сроки, если они есть."></textarea></label>
+      <label>Проверять каждые, минут<input id="ruleInterval" type="number" min="5" max="10080" value="60" required></label>
+      <label>При первом запуске взять за, часов<input id="ruleLookback" type="number" min="1" max="720" value="24" required></label>
+      <label>Исполнитель<select id="ruleWorker">
+        <option value="default">Как по умолчанию</option>
+        <option value="ollama">Локальная модель</option>
+        <option value="api">API-ключ</option>
+        <option value="agent">Внешний агент</option>
+      </select></label>
+      <label class="check"><input id="ruleEnabled" type="checkbox" checked> Включить расписание</label>
+      <div class="actions full">
+        <button id="ruleSubmit">Добавить правило</button>
+        <button type="button" id="ruleOnce" class="secondary">Разобрать один раз сейчас</button>
+        <button type="button" id="ruleReset" class="secondary" hidden>Отменить редактирование</button>
+        <span id="ruleInfo" role="status"></span>
+      </div>
+    </form>
+    <div id="ruleList"></div>
+    <h3>Последние запуски</h3>
+    <div id="jobList"></div>
+  </section>
+
+  <section class="wide" id="findings">
+    <div class="head-row">
+      <div><p class="step">06 / НАХОДКИ</p><h2>Что нашлось</h2></div>
+      <label>Правило<select id="findingFilter"><option value="">Все</option></select></label>
+    </div>
+    <div id="findingList"><p class="empty">Находки появятся после первого запуска правила.</p></div>
+  </section>
+
+  <section class="wide" id="agents">
+    <p class="step">07 / API ДЛЯ ИИ-АГЕНТОВ</p>
+    <h2>Подключить Claude, Codex или другого агента</h2>
+    <p>Агент на этом компьютере сможет читать выбранные группы, запускать разбор встроенной моделью и брать задачи из очереди. Доступ — по ключу, только к отмеченным группам, только чтение.</p>
+    <button id="keyNew">Выдать ключ</button>
+    <button id="keyShow" class="secondary" hidden>Показать инструкцию для агента</button>
+    <button id="keyRevoke" class="secondary danger" hidden>Отозвать ключ</button>
+    <div id="agentBox" hidden>
+      <p>Скопируйте текст и отправьте агенту первым сообщением:</p>
+      <textarea id="agentText" rows="12" readonly></textarea>
+      <button id="agentCopy">Скопировать</button>
+      <span id="agentCopied" role="status"></span>
+    </div>
+  </section>
+
+  <footer>AIANT Monitor · локальное приложение · только чтение, без отправки сообщений</footer>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

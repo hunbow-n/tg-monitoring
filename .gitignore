@@ -1,0 +1,12 @@
+# Личные данные: реквизиты Telegram, сессия, выбранные группы, правила, находки, ключи
+.env
+private/
+*.session
+session.json
+
+# Сборки и мусор
+node_modules/
+*.zip
+*.log
+.DS_Store
+.playwright-cli/

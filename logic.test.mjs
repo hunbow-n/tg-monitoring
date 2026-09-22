@@ -1,0 +1,75 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { chunkMessages, parseFindings, formatMessage } from './analysis.mjs';
+import { validateRule, enqueueRule, adHocJob } from './jobs.mjs';
+import { historyParams, messageRecord } from './telegram-data.mjs';
+import { validateLlm, mergeLlm, publicLlm } from './llm.mjs';
+
+const msg = (id, text, extra = {}) => ({ id, date: 1758550000 + id, text, senderName: 'Анна', topicTitle: null, link: `https://t.me/c/1/${id}`, hasMedia: false, ...extra });
+
+test('Чанки не разрывают сообщения и сохраняют порядок', () => {
+  const list = Array.from({ length: 10 }, (_, i) => msg(i + 1, 'x'.repeat(300)));
+  const chunks = chunkMessages(list, 1000);
+  assert.ok(chunks.length > 1);
+  assert.deepEqual(chunks.flat().map(c => c.message.id), list.map(m => m.id));
+  for (const c of chunks) assert.ok(c.length >= 1);
+});
+
+test('Находки: выдуманные id отбрасываются, JSON в ограждении парсится', () => {
+  const byId = new Map([[5, msg(5, 'Ищу подрядчика')]]);
+  const text = '```json\n{"findings":[{"title":"Запрос","summary":"s","messageIds":[5,999],"importance":"high"},{"title":"Фантом","summary":"s","messageIds":[42],"importance":"low"}]}\n```';
+  const found = parseFindings(text, byId);
+  assert.equal(found.length, 1);
+  assert.deepEqual(found[0].messages.map(m => m.id), [5]);
+  assert.equal(found[0].messages[0].link, 'https://t.me/c/1/5');
+  assert.deepEqual(parseFindings('{"findings":[]}', byId), []);
+  assert.throws(() => parseFindings('нет json', byId), /NO_JSON/);
+});
+
+test('Сообщение для модели содержит id, топик и автора', () => {
+  const line = formatMessage(msg(7, 'Привет', { topicTitle: 'Заказы' }));
+  assert.match(line, /\[id=7\]/); assert.match(line, /топик: Заказы/); assert.match(line, /автор: Анна/);
+});
+
+test('Правило: курсор ставится в задачу, первый запуск берёт окно lookback', () => {
+  const rule = validateRule({ name: 'Тест', prompt: 'ищи', groupId: 'g1', intervalMinutes: 30, lookbackHours: 12, enabled: true }, ['g1']);
+  const jobs = [];
+  const now = Date.now();
+  const job = enqueueRule(rule, jobs, now);
+  assert.equal(job.afterId, 0);
+  assert.equal(job.since, Math.floor(now / 1000) - 12 * 3600);
+  assert.equal(enqueueRule(rule, jobs, now), null, 'второй запуск не ставится, пока первый в очереди');
+  rule.lastMessageId = 500; jobs.length = 0;
+  const next = enqueueRule(rule, jobs, now);
+  assert.equal(next.afterId, 500); assert.equal(next.since, 0);
+  assert.throws(() => validateRule({ name: 'x', prompt: 'y', groupId: 'чужая', intervalMinutes: 30 }, ['g1']), /разрешённую/);
+  const moved = validateRule({ groupId: 'g2' }, ['g1', 'g2'], rule);
+  assert.equal(moved.lastMessageId, 0, 'смена группы сбрасывает курсор');
+  assert.equal(moved.id, rule.id);
+});
+
+test('Разовый разбор не привязан к правилу', () => {
+  const job = adHocJob({ prompt: 'p', groupId: 'g1', hours: 48, worker: 'ollama' }, ['g1']);
+  assert.equal(job.ruleId, null); assert.equal(job.worker, 'ollama'); assert.equal(job.status, 'pending');
+});
+
+test('Параметры истории: по умолчанию сутки, ограничения проверяются', () => {
+  const p = historyParams({});
+  assert.ok(Math.abs(p.since - (Math.floor(Date.now() / 1000) - 86400)) < 5);
+  assert.equal(historyParams({ afterId: '10' }).since, 0);
+  assert.throws(() => historyParams({ max: '99999' }), /INVALID_MAX/);
+});
+
+test('Ссылка на сообщение в топике ведёт в топик', () => {
+  const group = { id: -100123n, title: 'G', entity: { forum: true, className: 'Channel', id: 123n } };
+  const m = { id: 50, date: 1, message: 't', replyTo: { forumTopic: true, replyToMsgId: 7 }, sender: { firstName: 'Иван', lastName: 'П' } };
+  const r = messageRecord(m, group, new Map([[7, 'Заказы']]));
+  assert.equal(r.topicTitle, 'Заказы'); assert.equal(r.link, 'https://t.me/c/123/7/50'); assert.equal(r.senderName, 'Иван П');
+});
+
+test('Настройки модели: ключ не уходит в браузер, адрес проверяется', () => {
+  const llm = validateLlm({ api: { apiKey: 'sk-1' }, defaultWorker: 'api' }, mergeLlm());
+  assert.equal(publicLlm(llm).api.apiKey, undefined);
+  assert.equal(validateLlm({ api: { apiKey: '' } }, llm).api.apiKey, 'sk-1', 'пустое поле не стирает ключ');
+  assert.throws(() => validateLlm({ ollama: { baseUrl: 'ftp://x' } }, llm), /Адрес/);
+});
