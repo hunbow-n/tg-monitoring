@@ -68,7 +68,7 @@ function renderGroups() {
   $('groups').replaceChildren();
   if (!groups.length) {
     if (!selectedGroups.length) $('groups').append(el('p', 'empty', 'Список появится после подключения.'));
-    for (const g of selectedGroups) $('groups').append(el('div', 'group', (g.title || g.id) + (g.forum ? ' · с топиками' : '')));
+    for (const g of selectedGroups) $('groups').append(el('div', 'group', (g.title || g.id) + (g.kind === 'channel' ? ' · канал' : '') + (g.forum ? ' · с топиками' : '')));
     return;
   }
   for (const g of groups.filter(g => g.title.toLocaleLowerCase().includes(query))) {
@@ -76,14 +76,15 @@ function renderGroups() {
     check.type = 'checkbox'; check.checked = selected.has(g.id);
     check.onchange = () => { check.checked ? selected.add(g.id) : selected.delete(g.id); $('saved').textContent = 'Есть несохранённые изменения.'; };
     label.append(check, document.createTextNode(g.title));
+    if (g.kind === 'channel') label.append(el('span', 'chip', 'канал'));
     if (g.forum) label.append(el('span', 'chip', 'топики'));
     row.append(label);
     $('groups').append(row);
   }
 }
 function renderSources() {
-  const options = selectedGroups.map(g => [g.id, (g.title || 'Группа ' + g.id) + (g.forum ? ' · топики' : '')]);
-  const empty = [['', 'Сначала выберите группы']];
+  const options = selectedGroups.map(g => [g.id, (g.title || 'Источник ' + g.id) + (g.kind === 'channel' ? ' · канал' : '') + (g.forum ? ' · топики' : '')]);
+  const empty = [['', 'Сначала выберите группы или каналы']];
   fillSelect($('readGroup'), options.length ? options : empty, $('readGroup').value);
   fillSelect($('ruleGroup'), options.length ? options : empty, editingRule?.groupId || $('ruleGroup').value);
   if (!groups.length) renderGroups();
@@ -96,7 +97,7 @@ $('groupsLoad').onclick = () => action(async () => {
     const data = await api('groups');
     groups = data.groups; selected = new Set(saved);
     $('search').hidden = false; $('save').hidden = false;
-    $('saved').textContent = data.limited ? 'Загружены группы из первых 500 диалогов.' : `Найдено групп: ${groups.length}`;
+    $('saved').textContent = data.limited ? 'Загружены группы и каналы из первых 500 диалогов.' : `Найдено групп и каналов: ${groups.length}`;
     renderGroups();
   } finally { $('groupsLoad').disabled = false; }
 });
@@ -104,7 +105,7 @@ $('search').oninput = renderGroups;
 $('save').onclick = () => action(async () => {
   await api('selection', { ids: [...selected] });
   saved = new Set(selected);
-  $('saved').textContent = `Сохранено групп: ${saved.size}`;
+  $('saved').textContent = `Сохранено источников: ${saved.size}`;
 });
 
 // ---- Топики ----
@@ -306,11 +307,11 @@ $('findingFilter').onchange = () => action(loadFindings);
 // ---- API для агентов ----
 function agentText(key) {
   const base = location.origin;
-  return `У меня на этом компьютере запущен AIANT Monitor — локальная программа с доступом к моим Telegram-группам (только чтение).
+  return `У меня на этом компьютере запущен AIANT Monitor — локальная программа с доступом к моим Telegram-группам и каналам (только чтение).
 Адрес API: ${base}/v1
 Заголовок для каждого запроса: Authorization: Bearer ${key}
 Сначала прочитай описание API: curl ${base}/v1/help
-Потом получи список групп: GET /v1/groups
+Потом получи список групп и каналов: GET /v1/groups
 
 Как работать:
 - Чтобы прочитать всё из группы за период, используй GET /v1/groups/{id}/history?hours=24 (для топика добавь &topicId=).

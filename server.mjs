@@ -146,7 +146,7 @@ app.post('/api/password',route(async(req,res)=>{
 }));
 app.get('/api/groups',route(async(req,res)=>{
   await loadGroups();
-  res.json({groups:[...dialogs].map(([id,d])=>({id,title:d.title,forum:!!d.entity?.forum})),limited:dialogsLimited});
+  res.json({groups:[...dialogs].map(([id,d])=>({id,title:d.title,forum:!!d.entity?.forum,kind:d.entity?.broadcast?'channel':'group'})),limited:dialogsLimited});
 }));
 app.post('/api/selection',route(async(req,res)=>{
   if(!Array.isArray(req.body.ids)||req.body.ids.some(id=>!dialogs.has(id))) return res.status(400).json({error:'Выберите группы из загруженного списка.'});
@@ -154,14 +154,14 @@ app.post('/api/selection',route(async(req,res)=>{
 }));
 let dialogsLimited=false;
 function selectedGroups() {
-  return selection.map(id=>{const d=dialogs.get(id);return {id,title:d?.title||null,forum:!!d?.entity?.forum};});
+  return selection.map(id=>{const d=dialogs.get(id);return {id,title:d?.title||null,forum:!!d?.entity?.forum,kind:d?.entity?.broadcast?'channel':'group'};});
 }
 async function loadGroups() {
   if(status.phase!=='connected') throw Object.assign(new Error('ACCOUNT_NOT_CONNECTED'),{httpStatus:401});
   if(Date.now()<cooldown) throw new Error('FLOOD_WAIT_ACTIVE');
   const list=await client.getDialogs({limit:500});
   dialogsLimited=list.length>=500;
-  dialogs=new Map(list.filter(d=>d.isGroup).map(d=>[d.id.toString(),d]));
+  dialogs=new Map(list.filter(d=>d.isGroup || d.isChannel).map(d=>[d.id.toString(),d]));
 }
 async function allowedGroup(id) {
   if(!selection.includes(id)) throw Object.assign(new Error('GROUP_NOT_ALLOWED'),{httpStatus:403});

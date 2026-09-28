@@ -16,7 +16,7 @@
   <div class="intro">
     <p class="eyebrow">ВАШИ ГРУППЫ · ВАШИ ПРАВИЛА</p>
     <h1>Важное из Telegram.<br>В одном месте.</h1>
-    <p>Подключите аккаунт, выберите группы, опишите промптом, что искать, — программа сама будет читать и присылать находки.</p>
+    <p>Подключите аккаунт, выберите группы и каналы, опишите промптом, что искать, — программа сама будет читать и присылать находки.</p>
   </div>
 
   <div class="grid">
@@ -51,10 +51,10 @@
 
     <section>
       <p class="step">02 / ИСТОЧНИКИ</p>
-      <h2>Выбранные группы</h2>
-      <p>Личные диалоги не показываются. Программа читает только отмеченные группы.</p>
-      <button id="groupsLoad" class="secondary" disabled>Изменить список групп</button>
-      <input id="search" placeholder="Найти группу" aria-label="Поиск группы" hidden>
+      <h2>Выбранные группы и каналы</h2>
+      <p>Личные диалоги не показываются. Программа читает только отмеченные группы и каналы.</p>
+      <button id="groupsLoad" class="secondary" disabled>Обновить группы и каналы</button>
+      <input id="search" placeholder="Найти группу или канал" aria-label="Поиск групп и каналов" hidden>
       <div id="groups"><p class="empty">Список появится после подключения.</p></div>
       <button id="save" hidden>Сохранить выбор</button>
       <p id="saved" role="status"></p>
@@ -63,9 +63,9 @@
 
   <section class="wide" id="read">
     <p class="step">03 / СООБЩЕНИЯ</p>
-    <h2>Что пишут в группах</h2>
+    <h2>Сообщения групп и каналов</h2>
     <div class="toolbar">
-      <label>Группа<select id="readGroup"></select></label>
+      <label>Источник<select id="readGroup"></select></label>
       <label>Топик<select id="readTopic" disabled><option value="0">Все топики</option></select></label>
       <button id="readBtn">Прочитать</button>
     </div>
@@ -106,7 +106,7 @@
     <h2>Что искать и как часто</h2>
     <form id="ruleForm" class="rule-form">
       <label>Название<input id="ruleName" maxlength="120" required placeholder="Например: запросы на разработку"></label>
-      <label>Группа<select id="ruleGroup"></select></label>
+      <label>Источник<select id="ruleGroup"></select></label>
       <label>Топик<select id="ruleTopic"><option value="0">Все топики</option></select></label>
       <label class="full">Промпт — что искать и что вернуть<textarea id="rulePrompt" rows="5" required placeholder="Найди сообщения, где кто-то ищет подрядчика или исполнителя. Укажи, что нужно, бюджет и сроки, если они есть."></textarea></label>
       <label>Проверять каждые, минут<input id="ruleInterval" type="number" min="5" max="10080" value="60" required></label>
@@ -141,7 +141,7 @@
   <section class="wide" id="agents">
     <p class="step">07 / API ДЛЯ ИИ-АГЕНТОВ</p>
     <h2>Подключить Claude, Codex или другого агента</h2>
-    <p>Агент на этом компьютере сможет читать выбранные группы, запускать разбор встроенной моделью и брать задачи из очереди. Доступ — по ключу, только к отмеченным группам, только чтение.</p>
+    <p>Агент на этом компьютере сможет читать выбранные группы и каналы, запускать разбор встроенной моделью и брать задачи из очереди. Доступ — по ключу, только к отмеченным группам и каналам, только чтение.</p>
     <button id="keyNew">Выдать ключ</button>
     <button id="keyShow" class="secondary" hidden>Показать инструкцию для агента</button>
     <button id="keyRevoke" class="secondary danger" hidden>Отозвать ключ</button>
