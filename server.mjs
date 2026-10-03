@@ -1,4 +1,7 @@
 import express from 'express';
+import { REVIEW_SCHEMA, reviewMessages, parseReview } from './review.mjs';
+import { createOutbox, validateSend, actionCandidates } from './outbox.mjs';
+import { getPeerId } from 'telegram/Utils.js';
 import { clientOptions } from './telegram-options.mjs';
 import { TelegramClient, Api } from 'telegram';
 import { StringSession } from 'telegram/sessions/index.js';
@@ -46,8 +49,11 @@ let selection = read('selection.json', []);
 let rules = read('rules.json', []), jobs = read('jobs.json', []), findings = read('findings.json', []);
 let llm = mergeLlm(read('llm.json', {}));
 let agentKey = read('agent-key.json', '');
+const outgoing = read('outbox.json', []);
+let senderAccountId = null;
 const topicNames = new Map();
 // Прерванные падением процесса локальные задачи возвращаем в очередь.
+for (const j of jobs) delete j.completing;
 for (const j of jobs) if (j.status === 'running' && !j.claimedBy) { j.status = 'pending'; delete j.progress; }
 const persistJobs = () => { jobs = trimJobs(jobs); save('rules.json', rules); save('jobs.json', jobs); };
 const persistFindings = () => { findings = findings.slice(-2000); save('findings.json', findings); };
@@ -91,6 +97,7 @@ async function connect() {
   if(!client.connected) await client.connect();
 }
 async function authorized(user) {
+  senderAccountId = user.id.toString();
   save('session.json',client.session.save());
   status = {phase:'connected', error:'', qr:null,user:user.firstName || user.username || 'Аккаунт подключён', connectedAt:Date.now()};
   deadline = 0;
@@ -137,6 +144,20 @@ app.post('/api/connect', route(async(req,res)=>{
   await tick();
 }));
 app.post('/api/cancel',route(async(req,res)=>{if(busy) return res.status(409).json({error:'Дождитесь завершения текущего запроса.'});deadline=0;status.qr=null;if(status.phase!=='connected') status.phase='idle';res.json({ok:true});}));
+// Сокет к Telegram может умереть, пока статус остаётся «подключён». Пересоздаём клиента
+// на сохранённой сессии: QR и коды при этом не требуются.
+app.post('/api/reconnect',route(async(req,res)=>{
+  if(busy||deadline||status.phase==='password') return res.status(409).json({error:'Дождитесь завершения текущего входа.'});
+  if(!read('session.json','')) return res.status(409).json({error:'Сохранённой сессии нет. Нажмите «Подключить Telegram».'});
+  busy=true; status.error=''; status.phase='connecting';
+  try {
+    if(client) { try { await client.disconnect(); } catch {} client=undefined; }
+    await connect();
+    if(await client.checkAuthorization()) { await authorized(await client.getMe()); res.json({ok:true}); }
+    else { status.phase='idle'; status.error='Сохранённая сессия больше не действует. Подключите Telegram заново.'; res.status(409).json({error:status.error}); }
+  } catch(e) { status.phase='idle'; fail(e); res.status(400).json({error:status.error}); }
+  finally { busy=false; }
+}));
 app.post('/api/password',route(async(req,res)=>{
   if(status.phase!=='password'||busy) return res.status(409).json({error:'Пароль сейчас не ожидается.'});
   if(typeof req.body.password!=='string'||!req.body.password) return res.status(400).json({error:'Введите пароль.'});
@@ -156,9 +177,17 @@ let dialogsLimited=false;
 function selectedGroups() {
   return selection.map(id=>{const d=dialogs.get(id);return {id,title:d?.title||null,forum:!!d?.entity?.forum,kind:d?.entity?.broadcast?'channel':'group'};});
 }
+// Поднимаем соединение, если сокет отвалился при живой сессии: иначе Telegram отвечает
+// «Cannot send requests while disconnected», а статус продолжает показывать «подключён».
+async function ensureLive() {
+  if(status.phase!=='connected'||client?.connected) return;
+  await connect();
+  if(!await client.checkAuthorization()) { status.phase='idle'; status.error='Сохранённая сессия больше не действует. Подключите Telegram заново.'; throw Object.assign(new Error('ACCOUNT_NOT_CONNECTED'),{httpStatus:401}); }
+}
 async function loadGroups() {
   if(status.phase!=='connected') throw Object.assign(new Error('ACCOUNT_NOT_CONNECTED'),{httpStatus:401});
   if(Date.now()<cooldown) throw new Error('FLOOD_WAIT_ACTIVE');
+  await ensureLive();
   const list=await client.getDialogs({limit:500});
   dialogsLimited=list.length>=500;
   dialogs=new Map(list.filter(d=>d.isGroup || d.isChannel).map(d=>[d.id.toString(),d]));
@@ -167,6 +196,7 @@ async function allowedGroup(id) {
   if(!selection.includes(id)) throw Object.assign(new Error('GROUP_NOT_ALLOWED'),{httpStatus:403});
   if(status.phase!=='connected') throw Object.assign(new Error('ACCOUNT_NOT_CONNECTED'),{httpStatus:401});
   if(Date.now()<cooldown) throw new Error('FLOOD_WAIT_ACTIVE');
+  await ensureLive();
   if(!dialogs.has(id)) await loadGroups();
   if(!dialogs.has(id)) throw new Error('GROUP_NOT_FOUND_IN_LOADED_DIALOGS');
   return dialogs.get(id);
@@ -225,6 +255,137 @@ async function collectHistory(id,{afterId=0,since=0,max=500,topicId=0},onProgres
 app.get('/api/messages/:id',route(async(req,res)=>res.json(await getMessages(req.params.id,req.query))));
 app.get('/api/topics/:id',route(async(req,res)=>res.json(await getTopics(req.params.id,req.query))));
 
+// ---- Исходящие: один транспорт, постоянная очередь и журнал ----
+async function sourceMessage(groupId, messageId) {
+  const group = await allowedGroup(groupId);
+  const list = await client.getMessages(group.inputEntity, { ids: [messageId] });
+  const raw = list.find(m => m.id === messageId && m.className === 'Message');
+  if (!raw) throw new Error('SOURCE_MESSAGE_NOT_FOUND');
+  const sender = await raw.getSender();
+  return { group, raw, sender, record: { ...messageRecord(raw, group, topicNames.get(groupId)),
+    out: !!raw.out, senderBot: !!sender?.bot, senderIsUser: sender?.className === 'User' } };
+}
+const outbox = createOutbox({ records: outgoing, persist: () => save('outbox.json', outgoing),
+  canSend: async record => {
+    if (status.phase !== 'connected' || !senderAccountId) throw new Error('ACCOUNT_NOT_CONNECTED');
+    if (record.accountId !== senderAccountId) throw new Error('SENDER_ACCOUNT_CHANGED');
+    if (Date.now() < cooldown) throw new Error('FLOOD_WAIT_ACTIVE');
+    if (record.ruleId) {
+      if ((record.deliveryMode||record.action?.mode)!=='notify' && record.sourceDate*1000<Date.now()-86400000) throw new Error('SOURCE_TOO_OLD_FOR_FIRST_CONTACT');
+      const rule = rules.find(r => r.id === record.ruleId);
+      if (!rule || !rule.enabled || !selection.includes(rule.groupId) || JSON.stringify(rule.action) !== JSON.stringify(record.action)) throw new Error('RULE_DISABLED_OR_CHANGED');
+    }
+    await ensureLive();
+  },
+  resolve: async record => {
+    let entity;
+    if (record.sourceGroupId && (record.deliveryMode || record.action.mode) !== 'notify') {
+      const source = await sourceMessage(record.sourceGroupId, record.sourceMessageId);
+      if (record.sourceSenderId !== source.record.senderId || source.record.out || source.sender?.bot || source.sender?.className !== 'User') throw new Error('SOURCE_AUTHOR_CHANGED_OR_INVALID');
+      entity = (record.deliveryMode || record.action.mode) === 'dm' ? source.sender : source.group.entity;
+    } else {
+      entity = record.recipient === 'me' ? await client.getMe() : await client.getEntity(record.recipient);
+    }
+    const peerId = getPeerId(entity).toString();
+    if (record.resolvedPeerId && record.resolvedPeerId !== peerId) throw new Error('RECIPIENT_CHANGED');
+    if (entity.className !== 'User' && !selection.includes(peerId)) throw new Error('GROUP_NOT_ALLOWED');
+    if (entity.deleted) throw new Error('RECIPIENT_DELETED');
+    if (record.topicId && !entity.forum) throw new Error('GROUP_HAS_NO_TOPICS');
+    if (record.topicId > 1) {
+      const result = await client.invoke(new Api.messages.GetForumTopicsByID({peer: await client.getInputEntity(entity),topics:[record.topicId]}));
+      if (!result.topics?.some(t => t.id === record.topicId && !t.closed)) throw new Error('TOPIC_NOT_FOUND_OR_CLOSED');
+    }
+    if (record.replyToMessageId) {
+      const list = await client.getMessages(entity,{ids:[record.replyToMessageId]});
+      const reply = list.find(m=>m.id===record.replyToMessageId && m.className==='Message');
+      if (!reply || (record.topicId && topicIdOf(reply,!!entity.forum)!==record.topicId)) throw new Error('REPLY_MESSAGE_NOT_FOUND_OR_WRONG_TOPIC');
+    }
+    record.resolvedPeerId = peerId; record.recipientName = entity.title || [entity.firstName,entity.lastName].filter(Boolean).join(' ') || entity.username;
+    save('outbox.json',outgoing); return entity;
+  },
+  deliver: async (record, entity) => {
+    try {
+      const sent = await client.sendMessage(entity,{message:record.text,parseMode:false,linkPreview:false,
+        replyTo:record.replyToMessageId || (record.topicId > 1 ? record.topicId : undefined),
+        topMsgId:record.topicId > 1 ? record.topicId : undefined});
+      if (!sent?.id) throw new Error('TELEGRAM_RESPONSE_WITHOUT_MESSAGE_ID');
+      return {id:sent.id,date:sent.date,link:entity.className==='Channel'?`https://t.me/c/${entity.id}/${record.topicId>1?record.topicId+'/':''}${sent.id}`:null};
+    } catch(e) { if(e.seconds) fail(e); throw e; }
+  },
+});
+async function enqueueOutgoing(input) {
+  if (status.phase !== 'connected' || !senderAccountId) throw new Error('ACCOUNT_NOT_CONNECTED');
+  return outbox.enqueue(input,{accountId:senderAccountId,source:'manual'});
+}
+for (const prefix of ['/api','/v1']) {
+  app.get(prefix+'/outbox',(req,res)=>res.json({messages:outgoing.slice(-500).reverse()}));
+  app.get(prefix+'/outbox/:id',(req,res)=>{const item=outgoing.find(r=>r.id===req.params.id);if(!item)return res.sendStatus(404);res.json(item);});
+  app.post(prefix+'/outbox/:id/cancel',route(async(req,res)=>res.json(outbox.cancel(req.params.id))));
+  app.post(prefix+'/messages/send',route(async(req,res)=>{
+    const item=await enqueueOutgoing(req.body);res.status(202).json(item);
+  }));
+  app.post(prefix+'/messages/batch',route(async(req,res)=>{
+    if(!Array.isArray(req.body.messages)||!req.body.messages.length||req.body.messages.length>100) throw new Error('Нужно от 1 до 100 сообщений.');
+    // Validate the whole request before adding anything to the queue.
+    req.body.messages.forEach(m=>validateSend(m));
+    const keys = new Map();
+    for (const input of req.body.messages) {
+      const value=validateSend(input), previous=keys.get(value.idempotencyKey)||outgoing.find(r=>r.idempotencyKey===value.idempotencyKey);
+      if(previous&&(['recipient','text','topicId','replyToMessageId'].some(k=>previous[k]!==value[k])||(input.sendAt!=null&&previous.sendAt!==value.sendAt))) throw new Error('Конфликт idempotencyKey в рассылке.');
+      keys.set(value.idempotencyKey,value);
+    }
+    const messages=[];for(const input of req.body.messages)messages.push(await enqueueOutgoing(input));
+    res.status(202).json({messages});
+  }));
+}
+async function performActions(job, found, context = null) {
+  if (!job.ruleId || !job.action || job.action.mode==='none') return;
+  const rule=rules.find(r=>r.id===job.ruleId);
+  if (!rule?.enabled || JSON.stringify(rule.action)!==JSON.stringify(job.action)) return;
+  const verified=[];
+  const ids=[...new Set(found.map(f=>f.messages?.[0]?.id).filter(Boolean))];
+  job.actionResults=[];
+  if (!context) {
+    const history=await collectHistory(job.groupId,{afterId:job.afterId,since:job.since,max:50000,topicId:job.topicId});
+    if(history.truncated)throw new Error('Недостаточно контекста для проверки действий.');
+    context=history.messages;
+  }
+  for(const id of ids.slice(0,200)) {
+    try { const source=await sourceMessage(job.groupId,id); if (!job.topicId || source.record.topicId===job.topicId) verified.push(source.record); }
+    catch(e) {job.actionResults.push({messageId:id,status:'skipped',reason:String(e.message).slice(0,200)});}
+  }
+  const candidates=actionCandidates({action:job.action,findings:found,messages:verified,afterId:job.afterId,since:job.since,selfId:senderAccountId});
+  let contacts=0;
+  for(const m of candidates) {
+    const key=`rule:${job.ruleId}:${job.groupId}:${m.id}`;
+    const finding=found.find(f=>f.messages?.[0]?.id===m.id);
+    let review={relevant:true,eligible:true,message:job.action.text};
+    const worker=effectiveWorker(job)==='agent'?llm.defaultWorker:effectiveWorker(job);
+    if(!['ollama','api'].includes(worker)){job.actionResults.push({messageId:m.id,status:'skipped',reason:'Нет модели для проверки находки'});continue;}
+    const result=await chat(llm,worker,reviewMessages({message:m,context,prompt:job.prompt,action:job.action}),{schema:REVIEW_SCHEMA,model:job.model});
+    try{review=parseReview(result.text);}catch{review={relevant:false,eligible:false,reason:'Некорректный ответ проверяющей модели'};}
+    if(!review.relevant){job.actionResults.push({messageId:m.id,status:'skipped',reason:review.reason||'Не подтверждено проверкой'});continue;}
+    const metadata={accountId:senderAccountId,source:'rule',ruleId:job.ruleId,jobId:job.id,action:job.action,sourceGroupId:job.groupId,sourceMessageId:m.id,sourceDate:m.date,sourceSenderId:m.senderId,sourceLink:m.link,reviewReason:String(review.reason||'').slice(0,500)};
+    if(job.action.mode==='notify'&&!outgoing.some(r=>r.idempotencyKey===key)) {
+      const text=`${job.action.text}\n${finding?.title||''}\n${review.reason||finding?.summary||''}\n\n${m.senderName||m.senderId}${m.senderUsername?' @'+m.senderUsername:''} · ${new Date(m.date*1000).toLocaleString('ru-RU')}\n${m.text.slice(0,1000)}\n${m.link||''}`.slice(0,4096);
+      const notification=outbox.enqueue({recipient:job.action.recipient,text,idempotencyKey:key},metadata);
+      job.actionResults.push({messageId:m.id,status:notification.status,outboxId:notification.id});
+    }
+    const contactKey=job.action.mode==='notify'?key+':contact':key;
+    const wantsContact=job.action.mode!=='notify'||!!job.action.contactText;
+    if(!wantsContact || !review.eligible || finding?.importance!=='high' || m.date*1000<=job.action.enabledAt || m.date*1000<Date.now()-86400000) continue;
+    if(outgoing.filter(r=>r.source==='rule'&&(r.deliveryMode||r.action?.mode)!=='notify'&&r.status!=='cancelled'&&r.createdAt>Date.now()-86400000).length>=20){job.actionResults.push({messageId:m.id,status:'skipped',reason:'Лимит 20 автоконтактов за 24 часа'});continue;}
+    if(contacts>=job.action.maxPerRun){job.actionResults.push({messageId:m.id,status:'skipped',reason:'Лимит контактов за запуск'});continue;}
+    if(outgoing.some(r=>r.idempotencyKey===contactKey || (r.source==='rule' && (r.deliveryMode||r.action?.mode)!=='notify' && r.sourceSenderId===m.senderId && r.status!=='cancelled' && r.createdAt>Date.now()-job.action.cooldownHours*3600000))) continue;
+    const text=job.action.personalize?review.message:(job.action.contactText||job.action.text);
+    if(typeof text!=='string'||!text.trim()||text.length>1500||/https?:\/\//i.test(text)){job.actionResults.push({messageId:m.id,status:'skipped',reason:'Некорректный текст первого контакта'});continue;}
+    const mode=job.action.mode==='reply'?'reply':'dm';
+    const contact=outbox.enqueue({recipient:mode==='dm'?m.senderId:job.groupId,text,idempotencyKey:contactKey,
+      topicId:mode==='reply'?(m.topicId||0):0,replyToMessageId:mode==='reply'?m.id:0},{...metadata,deliveryMode:mode});
+    contacts++;job.actionResults.push({messageId:m.id,status:contact.status,outboxId:contact.id});
+  }
+}
+
 // ---- ИИ-исполнители ----
 const effectiveWorker = job => job.worker==='default'||!job.worker ? llm.defaultWorker : job.worker;
 app.get('/api/llm',(req,res)=>res.json(publicLlm(llm)));
@@ -237,15 +398,15 @@ app.get('/api/llm/models',route(async(req,res)=>{
 
 // ---- Правила, задачи, находки ----
 const publicJob = j => { const {prompt,...rest}=j; return {...rest,effectiveWorker:effectiveWorker(j),groupTitle:dialogs.get(j.groupId)?.title||null}; };
-app.get('/api/rules',(req,res)=>res.json({rules,jobs:jobs.slice(-100).reverse().map(publicJob),defaultWorker:llm.defaultWorker,agentApiEnabled:!!agentKey}));
-app.post('/api/rules',route(async(req,res)=>{const rule=validateRule(req.body,selection);rules.push(rule);persistJobs();res.json(rule);}));
-app.post('/api/rules/:id',route(async(req,res)=>{
+app.get(['/api/rules','/v1/rules'],(req,res)=>res.json({rules,jobs:jobs.slice(-100).reverse().map(publicJob),defaultWorker:llm.defaultWorker,agentApiEnabled:!!agentKey}));
+app.post(['/api/rules','/v1/rules'],route(async(req,res)=>{const rule=validateRule(req.body,selection);rules.push(rule);persistJobs();res.json(rule);}));
+app.post(['/api/rules/:id','/v1/rules/:id'],route(async(req,res)=>{
   const i=rules.findIndex(r=>r.id===req.params.id);if(i<0) return res.sendStatus(404);
   rules[i]=validateRule(req.body,selection,rules[i]);persistJobs();res.json(rules[i]);
 }));
-app.post('/api/rules/:id/toggle',route(async(req,res)=>{const rule=rules.find(r=>r.id===req.params.id);if(!rule) return res.sendStatus(404);rule.enabled=!rule.enabled;rule.nextRun=Date.now()+rule.intervalMinutes*60000;persistJobs();res.json(rule);}));
-app.post('/api/rules/:id/run',route(async(req,res)=>{const rule=rules.find(r=>r.id===req.params.id);if(!rule||!selection.includes(rule.groupId)) return res.sendStatus(404);const job=enqueueRule(rule,jobs);persistJobs();res.json({added:!!job});}));
-app.post('/api/rules/:id/delete',route(async(req,res)=>{rules=rules.filter(r=>r.id!==req.params.id);jobs=jobs.filter(j=>j.ruleId!==req.params.id||!['pending'].includes(j.status));persistJobs();res.json({ok:true});}));
+app.post(['/api/rules/:id/toggle','/v1/rules/:id/toggle'],route(async(req,res)=>{const rule=rules.find(r=>r.id===req.params.id);if(!rule) return res.sendStatus(404);rule.enabled=!rule.enabled;rule.nextRun=Date.now()+rule.intervalMinutes*60000;persistJobs();res.json(rule);}));
+app.post(['/api/rules/:id/run','/v1/rules/:id/run'],route(async(req,res)=>{const rule=rules.find(r=>r.id===req.params.id);if(!rule||!selection.includes(rule.groupId)) return res.sendStatus(404);const job=enqueueRule(rule,jobs);persistJobs();res.json({added:!!job});}));
+app.post(['/api/rules/:id/delete','/v1/rules/:id/delete'],route(async(req,res)=>{rules=rules.filter(r=>r.id!==req.params.id);jobs=jobs.filter(j=>j.ruleId!==req.params.id||!['pending'].includes(j.status));persistJobs();res.json({ok:true});}));
 app.post('/api/analyze',route(async(req,res)=>{const job=adHocJob({...req.body,source:'manual'},selection);jobs.push(job);persistJobs();res.json(publicJob(job));}));
 app.post('/api/jobs/:id/cancel',route(async(req,res)=>{const job=jobs.find(j=>j.id===req.params.id);if(!job) return res.sendStatus(404);if(job.status==='pending'){job.status='cancelled';job.completedAt=Date.now();persistJobs();}res.json(publicJob(job));}));
 app.get('/api/findings',(req,res)=>res.json({findings:findings.slice(-300).reverse()}));
@@ -282,15 +443,20 @@ app.post('/v1/jobs/:id/claim',route(async(req,res)=>{
 app.post('/v1/jobs/:id/result',route(async(req,res)=>{
   const job=jobs.find(j=>j.id===req.params.id&&selection.includes(j.groupId));
   if(!job)return res.sendStatus(404);
-  if(!['pending','running'].includes(job.status))return res.status(409).json({error:'Job already completed'});
+  if(effectiveWorker(job)!=='agent'||job.completing||!['pending','running'].includes(job.status))return res.status(409).json({error:'Job already completed'});
   if(typeof req.body.result!=='string'||!req.body.result.trim()||req.body.result.length>100000)return res.status(400).json({error:'result must be a nonempty string, max 100000 characters'});
+  job.completing=true;
+  try {
   const lastMessageId=Number(req.body.lastMessageId||0);
   const group=dialogs.get(job.groupId);
   const added=agentFindings(job,group,Array.isArray(req.body.findings)?req.body.findings:[]);
-  job.result=req.body.result;job.status='done';job.completedAt=Date.now();job.findingsCount=added;
+  job.result=req.body.result;job.status='running';job.findingsCount=added;
   if(Number.isSafeInteger(lastMessageId)&&lastMessageId>0) job.maxMessageId=lastMessageId;
+  await performActions(job,findings.filter(f=>f.jobId===job.id));
+  job.status='done';job.completedAt=Date.now();
   advanceRule(job);
-  persistJobs();res.json({ok:true,findings:added});
+  persistJobs();res.json({ok:true,findings:added,actionResults:job.actionResults||[]});
+  } catch(e) {job.status='failed';job.error=String(e.message).slice(0,300);job.completedAt=Date.now();advanceRule(job);throw e;} finally {delete job.completing;persistJobs();}
 }));
 app.get('/v1/findings',(req,res)=>{
   const since=Number(req.query.since||0);
@@ -324,8 +490,9 @@ async function runJob(job) {
   const worker=effectiveWorker(job);
   job.status='running';job.startedAt=Date.now();job.progress='Собираем сообщения';job.worker_used=worker;job.model_used=job.model||(worker==='ollama'?llm.ollama.model:llm.api.model);persistJobs();
   try {
-    const {group,messages,truncated}=await collectHistory(job.groupId,{afterId:job.afterId,since:job.since,max:1500,topicId:job.topicId},n=>{job.progress=`Собрано сообщений: ${n}`;});
+    const {group,messages,truncated}=await collectHistory(job.groupId,{afterId:job.afterId,since:job.since,max:50000,topicId:job.topicId},n=>{job.progress=`Собрано сообщений: ${n}`;});
     job.messagesCount=messages.length;job.truncated=truncated;
+    if(truncated) throw new Error('История превышает лимит 50000: уменьшите окно или выберите топик. Курсор не сдвинут, отправка не выполнялась.');
     job.maxMessageId=messages.at(-1)?.id||job.afterId||0;
     const withText=messages.filter(m=>m.text.trim());
     const found=[];
@@ -344,6 +511,8 @@ async function runJob(job) {
     if(found.length) persistFindings();
     job.findingsCount=found.length;
     job.result=messages.length?findingsToText(found):'Новых сообщений нет.';
+    job.progress='Проверяем находки и готовим уведомления';
+    await performActions(job,found,messages);
     job.status='done';
   } catch(e) {
     job.status='failed';
@@ -359,6 +528,8 @@ const worker=setInterval(async()=>{
   working=true;
   try { await runJob(job); } finally { working=false; }
 },3000);
+const reconnectWorker=setInterval(()=>{if(status.phase==='idle'&&!busy&&!deadline&&read('session.json',''))void restoreSession();},60000);
+const sendWorker=setInterval(()=>{if(status.phase==='connected'&&Date.now()>=cooldown)void outbox.tick();},1000);
 const scheduler=setInterval(()=>{
   let changed=false;
   for(const rule of rules) if(rule.enabled&&selection.includes(rule.groupId)&&Date.now()>=rule.nextRun) {enqueueRule(rule,jobs);rule.nextRun=Date.now()+rule.intervalMinutes*60000;changed=true;}
@@ -368,5 +539,5 @@ app.use(express.static(path.join(root,'public')));
 app.use((err,req,res,next)=>res.status(400).json({error:'Некорректный запрос.'}));
 const server=app.listen(port,'127.0.0.1',()=>{console.log(`AIANT Monitor: ${origin}`);void restoreSession();});
 timer=setInterval(()=>void tick(),5000);
-async function stop(){clearInterval(timer);clearInterval(scheduler);clearInterval(worker);deadline=0;server.close();if(client) await client.disconnect();process.exit(0);}
+async function stop(){clearInterval(timer);clearInterval(scheduler);clearInterval(worker);clearInterval(sendWorker);clearInterval(reconnectWorker);deadline=0;server.close();if(client) await client.disconnect();process.exit(0);}
 process.on('SIGINT',stop);process.on('SIGTERM',stop);

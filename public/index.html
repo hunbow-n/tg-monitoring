@@ -9,7 +9,7 @@
 <header>
   <strong>AIANT <span>Monitor</span></strong>
   <nav>
-    <a href="#connection">Подключение</a><a href="#read">Сообщения</a><a href="#rules">Правила</a><a href="#findings">Находки</a><a href="#agents">Агенты</a>
+    <a href="#connection">Подключение</a><a href="#read">Сообщения</a><a href="#rules">Правила</a><a href="#findings">Находки</a><a href="#outgoing">Отправка</a><a href="#agents">Агенты</a>
   </nav>
 </header>
 <main>
@@ -36,6 +36,7 @@
       <p id="state">Проверяем локальные настройки…</p>
       <button id="connect">Подключить Telegram</button>
       <button id="cancel" class="secondary" hidden>Отменить вход</button>
+      <button id="reconnect" class="secondary" hidden>Переподключить</button>
       <div id="qrbox" hidden>
         <img id="qr" alt="QR-код подключения Telegram">
         <p>Telegram на телефоне → Настройки → Устройства → Подключить устройство.</p>
@@ -117,6 +118,19 @@
         <option value="api">API-ключ</option>
         <option value="agent">Внешний агент</option>
       </select></label>
+      <label>Действие при находке<select id="ruleAction">
+        <option value="none">Только сохранить находку</option><option value="notify">Уведомить меня</option>
+        <option value="dm">Написать автору в личку</option><option value="reply">Ответить на заявку в чате</option>
+      </select></label>
+      <label>Адресат уведомлений<input id="ruleRecipient" value="me" placeholder="me — Избранное, или @username"></label>
+      <label>Минимальная важность<select id="ruleImportance"><option value="high">Высокая</option><option value="medium">Средняя</option><option value="low">Любая</option></select></label>
+      <label class="full">Текст сообщения / заголовок уведомления<textarea id="ruleActionText" rows="3" maxlength="4096" placeholder="Точный текст от вашего имени. Для уведомлений добавятся заявка и ссылка."></textarea></label>
+      <label class="full">Первый контакт при уведомлении — необязательно<textarea id="ruleContactText" rows="3" maxlength="4096" placeholder="Если заполнено: при высокой важности и дополнительной проверке отправить этот текст автору в личку."></textarea></label>
+      <label class="check full"><input id="rulePersonalize" type="checkbox"> Адаптировать первый контакт под заявку (модель формулирует текст на основе указанного выше)</label>
+      <label class="full">Критерии первого контакта<textarea id="ruleContactCriteria" rows="3" maxlength="4096" placeholder="Кому подходит ваше предложение; какие заявки исключать. Обязательно при первом контакте."></textarea></label>
+      <label>Максимум контактов за запуск<input id="ruleMaxContacts" type="number" min="1" max="20" value="3"></label>
+      <label>Не писать одному автору повторно, часов<input id="ruleContactCooldown" type="number" min="1" max="8760" value="720"></label>
+      <p class="full muted">Первый контакт — только по новым сообщениям после настройки действия. Уведомления включают и первый период разбора. Отбор модели может ошибаться; журнал показывает каждую отправку. Разовый разбор ниже ничего не отправляет.</p>
       <label class="check"><input id="ruleEnabled" type="checkbox" checked> Включить расписание</label>
       <div class="actions full">
         <button id="ruleSubmit">Добавить правило</button>
@@ -138,10 +152,24 @@
     <div id="findingList"><p class="empty">Находки появятся после первого запуска правила.</p></div>
   </section>
 
+  <section class="wide" id="outgoing">
+    <h2>Сообщения от вашего аккаунта</h2>
+    <form id="sendForm" class="rule-form">
+      <label class="full">Адресаты: по одному на строке<textarea id="sendRecipients" rows="2" required placeholder="me или @username; для группы — её ID"></textarea></label>
+      <label class="full">Текст<textarea id="sendText" rows="4" maxlength="4096" required></textarea></label>
+      <label>Отправить в указанное время<input id="sendAt" type="datetime-local"></label>
+      <label>ID топика (0 — без топика)<input id="sendTopic" type="number" min="0" value="0"></label>
+      <label>ID сообщения для ответа (0 — без ответа)<input id="sendReply" type="number" min="0" value="0"></label>
+      <div class="actions full"><button>Поставить в очередь отправки</button><span id="sendInfo" role="status"></span></div>
+    </form>
+    <p>Без времени — отправить сейчас. Очередь сохранится после перезапуска; программа должна работать в момент отправки. me — ваше «Избранное».</p>
+    <div id="outboxList"></div>
+  </section>
+
   <section class="wide" id="agents">
     <p class="step">07 / API ДЛЯ ИИ-АГЕНТОВ</p>
     <h2>Подключить Claude, Codex или другого агента</h2>
-    <p>Агент на этом компьютере сможет читать выбранные группы и каналы, запускать разбор встроенной моделью и брать задачи из очереди. Доступ — по ключу, только к отмеченным группам и каналам, только чтение.</p>
+    <p>Агент на этом компьютере сможет читать выбранные группы и каналы, запускать разбор встроенной моделью и брать задачи из очереди. По ключу агент также может создавать правила, отправлять сообщения от вашего аккаунта и планировать рассылку. Чтение групп ограничено выбранными источниками.</p>
     <button id="keyNew">Выдать ключ</button>
     <button id="keyShow" class="secondary" hidden>Показать инструкцию для агента</button>
     <button id="keyRevoke" class="secondary danger" hidden>Отозвать ключ</button>
@@ -153,7 +181,7 @@
     </div>
   </section>
 
-  <footer>AIANT Monitor · локальное приложение · только чтение, без отправки сообщений</footer>
+  <footer>AIANT Monitor · локальное приложение · мониторинг и отправка от вашего аккаунта</footer>
 </main>
 <script src="/app.js"></script>
 </body>

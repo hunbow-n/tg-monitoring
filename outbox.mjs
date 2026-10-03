@@ -1,0 +1,103 @@
+import { randomUUID } from 'node:crypto';
+
+const integer = (value, min, max, label) => {
+  const n = Number(value);
+  if (!Number.isSafeInteger(n) || n < min || n > max) throw new Error(`Некорректное значение: ${label}.`);
+  return n;
+};
+export function validateAction(input = {}, previous, now = Date.now()) {
+  const mode = input.mode || 'none';
+  if (!['none', 'dm', 'reply', 'notify'].includes(mode)) throw new Error('Неизвестное действие правила.');
+  if (mode === 'none') return { mode };
+  const text = validateText(input.text || (mode === 'notify' ? 'AIANT: новая находка' : ''));
+  const action = { mode, text, maxPerRun: integer(input.maxPerRun ?? 3, 1, 20, 'лимит за запуск'),
+    cooldownHours: integer(input.cooldownHours ?? 720, 1, 8760, 'пауза для одного адресата'),
+    minImportance: input.minImportance || 'high', ...(mode === 'notify' ? {recipient: validateSend({recipient:input.recipient || 'me',text:'x',idempotencyKey:'validate'}).recipient, personalize: input.personalize === true, contactText: input.contactText ? validateText(input.contactText) : '', contactCriteria: input.contactText ? validateText(input.contactCriteria) : ''} : {}) };
+  if (!['high','medium','low'].includes(action.minImportance)) throw new Error('Неизвестная важность.');
+  // Re-enabling or changing outbound instructions starts a new time boundary. Never trust caller's timestamp.
+  const unchanged = previous && Object.keys(action).every(k => action[k] === previous[k]);
+  return { ...action, enabledAt: unchanged ? previous.enabledAt : now };
+}
+function validateText(text) {
+  if (typeof text !== 'string' || !text.trim() || text.length > 4096) throw new Error('Текст: от 1 до 4096 символов.');
+  return text.trim();
+}
+export function validateSend(input, now = Date.now()) {
+  const text = validateText(input.text);
+  let recipient = typeof input.recipient === 'string' ? input.recipient.trim() : '';
+  recipient = recipient.replace(/^@?https?:\/\/(?:www\.)?t\.me\//i, '').replace(/^@?t\.me\//i, '').replace(/^@/, '');
+  if (recipient !== 'me' && !/^(?:[a-zA-Z][a-zA-Z0-9_]{3,31}|-?[1-9][0-9]{0,19})$/.test(recipient)) throw new Error('Адресат: @username, ссылка t.me/username или Telegram ID.');
+  const idempotencyKey = input.idempotencyKey;
+  if (typeof idempotencyKey !== 'string' || !/^[a-zA-Z0-9:._-]{1,160}$/.test(idempotencyKey)) throw new Error('Нужен idempotencyKey: 1–160 латинских букв, цифр или :._-');
+  const sendAt = input.sendAt == null ? now : typeof input.sendAt === 'number' ? input.sendAt : Date.parse(input.sendAt);
+  if (!Number.isSafeInteger(sendAt) || sendAt < 0 || sendAt > now + 366 * 86400000) throw new Error('sendAt: дата ISO или Unix ms, не позднее года вперёд.');
+  return { recipient: recipient.toLowerCase(), text, idempotencyKey, sendAt,
+    topicId: integer(input.topicId ?? 0, 0, 2147483647, 'топик'),
+    replyToMessageId: integer(input.replyToMessageId ?? 0, 0, 2147483647, 'ответ на сообщение') };
+}
+export function createOutbox({ records, persist, resolve, deliver, canSend = async () => {}, now = Date.now }) {
+  // A process may die after Telegram accepted the send but before local persistence.
+  for (const r of records) if (r.status === 'sending') { r.status = 'unknown'; r.error = 'Процесс остановился во время отправки. Проверьте Telegram; автоматического повтора нет.'; }
+  persist();
+  let working = false, nextSendAt = 0;
+  function enqueue(input, metadata = {}) {
+    const value = validateSend(input, now());
+    const existing = records.find(r => r.idempotencyKey === value.idempotencyKey);
+    if (existing) {
+      if (['recipient','text','topicId','replyToMessageId'].some(k => existing[k] !== value[k]) ||
+          (input.sendAt != null && existing.sendAt !== value.sendAt)) throw new Error('Этот idempotencyKey уже использован для другого сообщения.');
+      return existing;
+    }
+    const record = { ...value, ...metadata, id: randomUUID(), status: 'pending', createdAt: now() };
+    records.push(record); persist(); return record;
+  }
+  function cancel(id) {
+    const record = records.find(r => r.id === id);
+    if (!record) throw new Error('Сообщение не найдено.');
+    if (record.status !== 'pending') throw new Error('Отменить можно только ожидающее сообщение.');
+    record.status = 'cancelled'; record.completedAt = now(); persist(); return record;
+  }
+  async function tick() {
+    if (working || now() < nextSendAt) return;
+    const record = records.find(r => r.status === 'pending' && r.sendAt <= now());
+    if (!record) return;
+    working = true;
+    try {
+      // Validation/recipient lookup failures are known not to have sent anything.
+      await canSend(record);
+      const peer = await resolve(record);
+      // A cancellation can arrive while the peer lookup is in flight.
+      if (record.status !== 'pending') return;
+      await canSend(record);
+      record.status = 'sending'; record.startedAt = now(); persist();
+      try {
+        const result = await deliver(record, peer);
+        record.status = 'sent'; record.messageId = result.id; record.telegramDate = result.date;
+        record.completedAt = now(); record.link = result.link || null; persist();
+      } catch (e) {
+        // Explicit Telegram RPC rejection means no send; transport failures are ambiguous.
+        record.status = e.errorMessage ? 'failed' : 'unknown';
+        record.error = String(e.errorMessage || e.message || 'SEND_FAILED').slice(0,300);
+        record.completedAt = now(); persist();
+        if (e.seconds) nextSendAt = Math.max(nextSendAt, now() + Number(e.seconds) * 1000);
+      }
+    } catch (e) {
+      if (record.status === 'pending') { record.status = 'failed'; record.error = String(e.message).slice(0,300); record.completedAt = now(); persist(); }
+    } finally { working = false; nextSendAt = Math.max(nextSendAt, now() + 3000); }
+  }
+  return { enqueue, cancel, tick };
+}
+export function actionCandidates({ action, findings, messages, afterId = 0, since = 0, selfId, now = Date.now() }) {
+  if (!action || action.mode === 'none') return [];
+  const rank = { low: 1, medium: 2, high: 3 }, byId = new Map(messages.map(m => [m.id,m]));
+  const seen = new Set(), result = [];
+  for (const f of findings) {
+    if ((rank[f.importance] || 0) < rank[action.minImportance]) continue;
+    // One recipient per finding: the agent/model must identify the actual request first.
+    const m = byId.get(f.messages?.[0]?.id);
+    if (!m || seen.has(m.id) || m.id <= afterId || m.date < since || (action.mode !== 'notify' && m.date * 1000 <= action.enabledAt) || m.date * 1000 > now + 60000) continue;
+    if (m.out || m.senderId === selfId || !m.senderId || m.senderBot || m.senderIsUser !== true) continue;
+    seen.add(m.id); result.push(m);
+  }
+  return result;
+}

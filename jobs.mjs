@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { validateAction } from './outbox.mjs';
 
 export const WORKERS = ['default', 'ollama', 'api', 'agent'];
 
@@ -24,6 +25,7 @@ export function validateRule(input, selection, existing) {
   const now = Date.now();
   const rule = {
     id: existing?.id || randomUUID(), name: base.name.trim(), ...analysis, intervalMinutes, lookbackHours,
+    action: validateAction(base.action, existing && existing.groupId === base.groupId && existing.topicId === analysis.topicId ? existing.action : undefined),
     enabled: base.enabled === true, createdAt: existing?.createdAt || now,
     nextRun: existing && existing.intervalMinutes === intervalMinutes ? existing.nextRun : now + intervalMinutes * 60000,
     lastMessageId: existing?.lastMessageId || 0,
@@ -41,7 +43,7 @@ export function enqueueRule(rule, jobs, now = Date.now()) {
   if (jobs.some(j => j.ruleId === rule.id && ['pending', 'running'].includes(j.status))) return null;
   const job = makeJob({
     ruleId: rule.id, name: rule.name, prompt: rule.prompt, groupId: rule.groupId, topicId: rule.topicId,
-    worker: rule.worker, model: rule.model, afterId: rule.lastMessageId || 0,
+    action: rule.action || {mode:'none'}, worker: rule.worker, model: rule.model, afterId: rule.lastMessageId || 0,
     since: rule.lastMessageId ? 0 : Math.floor(now / 1000) - rule.lookbackHours * 3600, source: 'rule',
   }, now);
   jobs.push(job);

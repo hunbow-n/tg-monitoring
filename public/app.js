@@ -41,6 +41,8 @@ async function poll() {
     $('connect').disabled = !s.configured || ['connecting', 'qr', 'password'].includes(phase) || s.cooldownUntil > Date.now();
     $('connect').textContent = s.configured ? 'Подключить Telegram' : 'Не настроены API-реквизиты';
     $('cancel').hidden = !['qr', 'password'].includes(phase);
+    $('reconnect').hidden = phase !== 'connected';
+    $('reconnect').disabled = phase === 'connecting';
     $('groupsLoad').disabled = phase !== 'connected';
     $('passwordForm').hidden = phase !== 'password';
     $('qrbox').hidden = phase !== 'qr' || !s.qr;
@@ -60,6 +62,7 @@ async function poll() {
 $('configForm').onsubmit = e => { e.preventDefault(); action(async () => { await api('config', { apiId: $('apiId').value, apiHash: $('apiHash').value }); $('apiHash').value = ''; $('settings').open = false; $('error').textContent = ''; }); };
 $('connect').onclick = () => action(async () => { $('connect').disabled = true; $('error').textContent = ''; await api('connect', {}); });
 $('cancel').onclick = () => action(() => api('cancel', {}));
+$('reconnect').onclick = () => action(async () => { $('reconnect').disabled = true; $('error').textContent = ''; await api('reconnect', {}); });
 $('passwordForm').onsubmit = e => { e.preventDefault(); const password = $('password').value; $('password').value = ''; action(async () => { await api('password', { password }); location.reload(); }); };
 
 // ---- Источники ----
@@ -179,6 +182,9 @@ function ruleBody() {
     name: $('ruleName').value, groupId: $('ruleGroup').value, topicId: Number($('ruleTopic').value || 0),
     prompt: $('rulePrompt').value, intervalMinutes: Number($('ruleInterval').value), lookbackHours: Number($('ruleLookback').value),
     worker: $('ruleWorker').value, enabled: $('ruleEnabled').checked,
+    action: {mode:$('ruleAction').value,text:$('ruleActionText').value,recipient:$('ruleRecipient').value,
+      minImportance:$('ruleImportance').value,maxPerRun:Number($('ruleMaxContacts').value),cooldownHours:Number($('ruleContactCooldown').value),
+      personalize:$('rulePersonalize').checked,contactText:$('ruleContactText').value,contactCriteria:$('ruleContactCriteria').value},
   };
 }
 function resetRuleForm() {
@@ -189,6 +195,10 @@ function resetRuleForm() {
 }
 function editRule(rule) {
   editingRule = rule;
+  const a=rule.action||{};
+  $('ruleAction').value=a.mode||'none';$('ruleActionText').value=a.text||'';$('ruleRecipient').value=a.recipient||'me';
+  $('ruleImportance').value=a.minImportance||'high';$('ruleMaxContacts').value=a.maxPerRun||3;$('ruleContactCooldown').value=a.cooldownHours||720;
+  $('rulePersonalize').checked=!!a.personalize;$('ruleContactText').value=a.contactText||'';$('ruleContactCriteria').value=a.contactCriteria||'';
   $('ruleName').value = rule.name; $('rulePrompt').value = rule.prompt;
   $('ruleInterval').value = rule.intervalMinutes; $('ruleLookback').value = rule.lookbackHours || 24;
   $('ruleWorker').value = rule.worker || 'default'; $('ruleEnabled').checked = rule.enabled;
@@ -230,6 +240,7 @@ function renderRules() {
     head.append(el('strong', null, r.name), el('span', 'chip', r.enabled ? `каждые ${r.intervalMinutes} мин` : 'выключено'), el('span', 'chip', WORKER_NAMES[r.worker || 'default']));
     const meta = el('p', 'muted', `${groupTitle(r.groupId)} · ${topicLabel(r.groupId, r.topicId)} · последний запуск: ${fmtMs(r.lastRunAt)}${r.enabled ? ' · следующий: ' + fmtMs(r.nextRun) : ''}`);
     card.append(head, meta, el('p', 'prompt', r.prompt));
+    if(r.action?.mode && r.action.mode!=='none') card.append(el('p','muted',`Действие: ${{notify:'уведомление',dm:'личное сообщение',reply:'ответ в чате'}[r.action.mode]}${r.action.contactText?' + первый контакт по строгим критериям':''}`));
     if (r.lastError) card.append(el('p', 'bad', 'Ошибка: ' + r.lastError));
     const actions = el('div', 'actions');
     const btn = (text, fn, cls = 'secondary') => { const b = el('button', cls, text); b.onclick = () => action(fn, 'ruleInfo'); actions.append(b); };
@@ -307,7 +318,7 @@ $('findingFilter').onchange = () => action(loadFindings);
 // ---- API для агентов ----
 function agentText(key) {
   const base = location.origin;
-  return `У меня на этом компьютере запущен AIANT Monitor — локальная программа с доступом к моим Telegram-группам и каналам (только чтение).
+  return `У меня на этом компьютере запущен AIANT Monitor — локальная программа с доступом к моим Telegram-группам и каналам и отправкой от моего аккаунта.
 Адрес API: ${base}/v1
 Заголовок для каждого запроса: Authorization: Bearer ${key}
 Сначала прочитай описание API: curl ${base}/v1/help
@@ -318,7 +329,7 @@ function agentText(key) {
 - Ссылайся на сообщения по полю link. Не выдумывай то, чего нет в сообщениях.
 - Если я прошу разбор, а ты не хочешь тратить свой контекст, поручи его встроенной модели: POST /v1/analyze.
 - Если есть задачи в очереди (GET /v1/jobs), выполняй их по описанию из /v1/help и возвращай результат через /v1/jobs/{id}/result.
-- Никому не показывай этот ключ.`;
+- Отправка: POST /v1/messages/send; расписания и действия: /v1/rules; журнал: GET /v1/outbox. Сначала прочитай /v1/help. Отправляй сообщения только по моему заданию.\n- Никому не показывай этот ключ.`;
 }
 function showAgent(key) {
   $('agentText').value = agentText(key);
@@ -330,15 +341,35 @@ $('keyShow').onclick = () => action(async () => { const { key } = await api('age
 $('keyRevoke').onclick = () => action(async () => { await api('agent-key/revoke', {}); $('agentBox').hidden = true; $('keyRevoke').hidden = true; $('keyShow').hidden = true; $('keyNew').textContent = 'Выдать ключ'; });
 $('agentCopy').onclick = () => action(async () => { await navigator.clipboard.writeText($('agentText').value); flash('agentCopied', 'Скопировано'); });
 
+let sendDraftKey = crypto.randomUUID();
+$('sendForm').onsubmit = e => {e.preventDefault();action(async()=>{
+  const recipients=[...new Set($('sendRecipients').value.split(/\s+/).filter(Boolean))];
+  const body={text:$('sendText').value,topicId:Number($('sendTopic').value),replyToMessageId:Number($('sendReply').value)};
+  if($('sendAt').value)body.sendAt=new Date($('sendAt').value).toISOString();
+  const result=await api('messages/batch',{messages:recipients.map((recipient,i)=>({...body,recipient,idempotencyKey:`ui:${sendDraftKey}:${i}`}))});
+  flash('sendInfo',`В очереди: ${result.messages.length}. Итог отправки — в журнале ниже.`);sendDraftKey=crypto.randomUUID();$('sendText').value='';await loadOutbox();
+},'sendInfo');};
+async function loadOutbox(){
+  const {messages}=await api('outbox');$('outboxList').replaceChildren();
+  const labels={pending:'ожидает',sending:'отправляется',sent:'отправлено',failed:'ошибка',unknown:'результат неизвестен — проверьте Telegram',cancelled:'отменено'};
+  for(const m of messages.slice(0,100)){
+    const row=el('div','card');row.append(el('strong',null,`${m.recipientName||m.recipient}: ${labels[m.status]||m.status}`),el('p','muted',fmtMs(m.sendAt)),el('p','prompt',m.text));
+    if(m.error)row.append(el('p','bad',m.error));
+    if(m.sourceLink){const a=el('a',null,'Исходная заявка');a.href=m.sourceLink;a.target='_blank';a.rel='noopener';row.append(a);}
+    if(m.status==='pending'){const b=el('button','secondary','Отменить');b.onclick=()=>action(async()=>{await api(`outbox/${m.id}/cancel`,{});await loadOutbox();},'sendInfo');row.append(b);}
+    $('outboxList').append(row);
+  }
+}
 async function init() {
   await poll();
   await action(loadLlm, 'llmSaved');
   await action(loadRules, 'ruleInfo');
+  await action(loadOutbox,'sendInfo');
   await action(loadFindings);
   try {
     const data = await api('rules');
     if (data.agentApiEnabled) { $('keyShow').hidden = false; $('keyRevoke').hidden = false; $('keyNew').textContent = 'Выдать новый ключ'; }
   } catch (e) { /* сервер недоступен — poll покажет */ }
-  setInterval(() => { void action(loadRules, 'ruleInfo'); void action(loadFindings); }, 5000);
+  setInterval(() => { void action(loadRules, 'ruleInfo'); void action(loadFindings); void action(loadOutbox,'sendInfo'); }, 5000);
 }
 init();

@@ -1,5 +1,7 @@
 # Личные данные: реквизиты Telegram, сессия, выбранные группы, правила, находки, ключи
 .env
+.env.*
+!.env.example
 private/
 *.session
 session.json
@@ -10,3 +12,22 @@ node_modules/
 *.log
 .DS_Store
 .playwright-cli/
+
+# Локальные индексы и настройки инструментов
+/graphify-out/
+/.graphify/
+.idea/
+.vscode/
+*.iml
+.cache/
+
+# Отчёты тестов и временные файлы
+coverage/
+.nyc_output/
+playwright-report/
+test-results/
+*.tmp
+*.bak
+*.swp
+*.swo
+*~
