@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chunkMessages, parseFindings, formatMessage } from './analysis.mjs';
 import { validateRule, enqueueRule, adHocJob } from './jobs.mjs';
-import { historyParams, messageRecord, mediaInfo, mediaThumb } from './telegram-data.mjs';
+import { historyParams, messageRecord, mediaInfo, mediaThumb } from './telegram/data.mjs';
 import { validateLlm, mergeLlm, publicLlm } from './llm.mjs';
 
 const msg = (id, text, extra = {}) => ({ id, date: 1758550000 + id, text, senderName: 'Анна', topicTitle: null, link: `https://t.me/c/1/${id}`, hasMedia: false, ...extra });

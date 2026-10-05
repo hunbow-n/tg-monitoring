@@ -89,8 +89,8 @@ __подчёркнутый__, ~~зачёркнутый~~, ||спойлер||, `�
 
 ## Автозапуск на macOS
 
-`node install-autostart.mjs` устанавливает LaunchAgent текущего пользователя и запускает Monitor.
-`node install-autostart.mjs --remove` выключает автозапуск, данные не удаляются.
+`node scripts/install-autostart.mjs` устанавливает LaunchAgent текущего пользователя и запускает Monitor.
+`node scripts/install-autostart.mjs --remove` выключает автозапуск, данные не удаляются.
 Monitor запускается после входа пользователя в macOS и перезапускается при падении.
 Логи: `private/monitor.stdout.log`, `private/monitor.stderr.log`.
 Не запускайте второй экземпляр вручную на том же порту. Для локального ИИ Ollama также должна

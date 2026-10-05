@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 if (process.platform !== 'darwin') throw new Error('Этот установщик предназначен для macOS.');
-const root = path.dirname(fileURLToPath(import.meta.url));
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const label = 'com.aiant.monitor';
 const domain = `gui/${process.getuid()}`;
 const directory = path.join(homedir(),'Library','LaunchAgents');
@@ -25,7 +25,7 @@ else {
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>Label</key><string>${label}</string>
-<key>ProgramArguments</key><array><string>${xml(process.execPath)}</string><string>${xml(path.join(root,'server.mjs'))}</string></array>
+<key>ProgramArguments</key><array><string>${xml(process.execPath)}</string><string>${xml(path.join(root,'src','server.mjs'))}</string></array>
 <key>WorkingDirectory</key><string>${xml(root)}</string>
 <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
 <key>ThrottleInterval</key><integer>30</integer>

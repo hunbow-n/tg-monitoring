@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseMarkdown } from './telegram-markdown.mjs';
+import { parseMarkdown } from './markdown.mjs';
 
 const summary = entities => entities.map(({className, offset, length, url, language, collapsed}) => ({className, offset, length,
  ...(url ? {url} : {}), ...(language ? {language} : {}), ...(collapsed ? {collapsed} : {})}));

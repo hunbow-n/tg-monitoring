@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Api } from 'telegram';
-import * as folderLogic from './telegram-folders.mjs';
-import { sourceSections } from './public/source-sections.mjs';
+import * as folderLogic from './folders.mjs';
+import { sourceSections } from '../../public/source-sections.mjs';
 
 const { dialogFolders } = folderLogic;
 

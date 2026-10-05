@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { invoke } from 'telegram/client/users.js';
-import { clientOptions } from './telegram-options.mjs';
+import { clientOptions } from './options.mjs';
 
 function mockClient(send) {
  return {_requestRetries:clientOptions.requestRetries,_connectedDeferred:{promise:Promise.resolve()},_sender:{addStateToQueue:send},session:{processEntities:async()=>{}},_entityCache:{add:()=>{}}};

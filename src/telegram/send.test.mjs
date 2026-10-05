@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sendOutgoing } from './telegram-send.mjs';
+import { sendOutgoing } from './send.mjs';
 
 test('Текст отправляется сообщением, фото — файлом с подписью',async()=>{
  const calls=[];

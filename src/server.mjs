@@ -2,24 +2,25 @@ import express from 'express';
 import { REVIEW_SCHEMA, reviewMessages, parseReview, injectedContact } from './review.mjs';
 import { createOutbox, validateSend, conflicts, actionCandidates } from './outbox.mjs';
 import { getPeerId } from 'telegram/Utils.js';
-import { clientOptions } from './telegram-options.mjs';
+import { clientOptions } from './telegram/options.mjs';
 import { TelegramClient, Api } from 'telegram';
 import { StringSession } from 'telegram/sessions/index.js';
 import QRCode from 'qrcode';
-import { messageRecord, topicIdOf, pageParams, historyParams, mediaThumb } from './telegram-data.mjs';
-import { dialogFolders, readableDialogs } from './telegram-folders.mjs';
+import { messageRecord, topicIdOf, pageParams, historyParams, mediaThumb } from './telegram/data.mjs';
+import { dialogFolders, readableDialogs } from './telegram/folders.mjs';
 import { validateRule, enqueueRule, adHocJob, trimJobs } from './jobs.mjs';
 import { mergeLlm, publicLlm, validateLlm, listModels, chat } from './llm.mjs';
 import { FINDINGS_SCHEMA, chunkMessages, chunkBudget, buildMessages, parseFindings, findingsToText } from './analysis.mjs';
 import { agentHelp } from './agent-help.mjs';
-import { sendOutgoing } from './telegram-send.mjs';
+import { sendOutgoing } from './telegram/send.mjs';
 import { timingSafeEqual, randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync, renameSync, chmodSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
-const root = path.dirname(fileURLToPath(import.meta.url));
+// Корень проекта: .env, private/ и public/ лежат уровнем выше src/.
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Уже заданные переменные окружения .env не перекрывает.
 try { process.loadEnvFile(path.join(root, '.env')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
 const dir = process.env.MONITOR_PRIVATE_DIR || path.join(root, 'private');

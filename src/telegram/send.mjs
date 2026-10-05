@@ -1,4 +1,4 @@
-import { parseMarkdown } from './telegram-markdown.mjs';
+import { parseMarkdown } from './markdown.mjs';
 
 function threadOptions(record) {
   const replyTo = record.replyToMessageId || (record.topicId > 1 ? record.topicId : undefined);
