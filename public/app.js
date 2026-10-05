@@ -1,6 +1,9 @@
+import { sourceSections } from './source-sections.mjs';
+
 const $ = id => document.getElementById(id);
-let token = '', groups = [], selected = new Set(), saved = new Set(), phase = '', lastPhase = '';
+let token = '', groups = [], folders = [], selected = new Set(), saved = new Set(), phase = '', lastPhase = '';
 let selectedGroups = [], rules = [], editingRule = null, readState = null;
+const collapsedFolders = new Set();
 
 async function api(url, body) {
   const r = await fetch('/api/' + url, body === undefined ? {} : {
@@ -74,16 +77,28 @@ function renderGroups() {
     for (const g of selectedGroups) $('groups').append(el('div', 'group', (g.title || g.id) + (g.kind === 'channel' ? ' · канал' : '') + (g.forum ? ' · с топиками' : '')));
     return;
   }
-  for (const g of groups.filter(g => g.title.toLocaleLowerCase().includes(query))) {
+  const sections = sourceSections(groups,folders,selected,50,query);
+  const appendGroup = (g,pinned) => {
     const row = el('div', 'group'), label = el('label'), check = el('input');
-    check.type = 'checkbox'; check.checked = selected.has(g.id);
-    check.onchange = () => { check.checked ? selected.add(g.id) : selected.delete(g.id); $('saved').textContent = 'Есть несохранённые изменения.'; };
+    check.type = 'checkbox'; check.checked = selected.has(g.id); check.dataset.sourceId = g.id;
+    check.onchange = () => { check.checked ? selected.add(g.id) : selected.delete(g.id); $('saved').textContent = 'Есть несохранённые изменения.'; renderGroups(); };
     label.append(check, document.createTextNode(g.title));
     if (g.kind === 'channel') label.append(el('span', 'chip', 'канал'));
+    if (g.kind === 'user') label.append(el('span', 'chip', 'личный'));
+    if (g.kind === 'bot') label.append(el('span', 'chip', 'бот'));
+    if (pinned) label.append(el('span', 'chip', 'закреплён'));
     if (g.forum) label.append(el('span', 'chip', 'топики'));
     row.append(label);
-    $('groups').append(row);
+    return row;
+  };
+  for (const section of sections) {
+    const details = el('details','source-folder'), summary = el('summary',null,`${section.title} · ${section.total}`), body = el('div','folder-body');
+    details.open = !!query || !collapsedFolders.has(section.key);
+    details.ontoggle = () => { if (query) return; details.open ? collapsedFolders.delete(section.key) : collapsedFolders.add(section.key); };
+    for (const g of section.sources) body.append(appendGroup(g,section.pinned?.includes(g.id)));
+    details.append(summary,body); $('groups').append(details);
   }
+  if (!sections.length) $('groups').append(el('p', 'empty', 'Ничего не найдено.'));
 }
 function renderSources() {
   const options = selectedGroups.map(g => [g.id, (g.title || 'Источник ' + g.id) + (g.kind === 'channel' ? ' · канал' : '') + (g.forum ? ' · топики' : '')]);
@@ -98,9 +113,9 @@ $('groupsLoad').onclick = () => action(async () => {
   $('groupsLoad').disabled = true;
   try {
     const data = await api('groups');
-    groups = data.groups; selected = new Set(saved);
+    groups = data.groups; folders = data.folders || []; selected = new Set(saved);
     $('search').hidden = false; $('save').hidden = false;
-    $('saved').textContent = data.limited ? 'Загружены группы и каналы из первых 500 диалогов.' : `Найдено групп и каналов: ${groups.length}`;
+    $('saved').textContent = data.limited ? 'Загружены первые 500 чатов.' : `Найдено чатов: ${groups.length}`;
     renderGroups();
   } finally { $('groupsLoad').disabled = false; }
 });

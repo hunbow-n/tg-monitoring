@@ -7,6 +7,7 @@ import { TelegramClient, Api } from 'telegram';
 import { StringSession } from 'telegram/sessions/index.js';
 import QRCode from 'qrcode';
 import { messageRecord, topicIdOf, pageParams, historyParams } from './telegram-data.mjs';
+import { dialogFolders, readableDialogs } from './telegram-folders.mjs';
 import { validateRule, enqueueRule, adHocJob, trimJobs } from './jobs.mjs';
 import { mergeLlm, publicLlm, validateLlm, listModels, chat } from './llm.mjs';
 import { FINDINGS_SCHEMA, chunkMessages, chunkBudget, buildMessages, parseFindings, findingsToText } from './analysis.mjs';
@@ -44,7 +45,7 @@ function envCredentials() {
 }
 const fromEnv = envCredentials();
 const credentials = fromEnv || read('credentials.json', {});
-let client, dialogs = new Map(), busy = false, deadline = 0, timer, cooldown = 0;
+let client, dialogs = new Map(), telegramFolders = [], folderMemberships = new Map(), busy = false, deadline = 0, timer, cooldown = 0;
 let status = { phase:'idle', error:'', qr:null, user:null };
 let selection = read('selection.json', []);
 let rules = read('rules.json', []), jobs = read('jobs.json', []), findings = read('findings.json', []);
@@ -168,7 +169,7 @@ app.post('/api/password',route(async(req,res)=>{
 }));
 app.get('/api/groups',route(async(req,res)=>{
   await loadGroups();
-  res.json({groups:[...dialogs].map(([id,d])=>({id,title:d.title,forum:!!d.entity?.forum,kind:d.entity?.broadcast?'channel':'group'})),limited:dialogsLimited});
+  res.json({groups:[...dialogs].map(([id,d])=>publicGroup(id,d)),folders:telegramFolders,limited:dialogsLimited});
 }));
 app.post('/api/selection',route(async(req,res)=>{
   if(!Array.isArray(req.body.ids)||req.body.ids.some(id=>!dialogs.has(id))) return res.status(400).json({error:'Выберите группы из загруженного списка.'});
@@ -176,8 +177,10 @@ app.post('/api/selection',route(async(req,res)=>{
 }));
 let dialogsLimited=false;
 function selectedGroups() {
-  return selection.map(id=>{const d=dialogs.get(id);return {id,title:d?.title||null,forum:!!d?.entity?.forum,kind:d?.entity?.broadcast?'channel':'group'};});
+  return selection.map(id=>publicGroup(id,dialogs.get(id)));
 }
+const sourceKind = d => d?.entity?.self ? 'saved' : d?.entity?.bot ? 'bot' : d?.isUser ? 'user' : d?.entity?.broadcast ? 'channel' : 'group';
+const publicGroup = (id,d) => ({id,title:d?.entity?.self?'Избранное':(d?.title||null),date:d?.date||0,forum:!!d?.entity?.forum,kind:sourceKind(d),folders:folderMemberships.get(id)||[]});
 // Поднимаем соединение, если сокет отвалился при живой сессии: иначе Telegram отвечает
 // «Cannot send requests while disconnected», а статус продолжает показывать «подключён».
 async function ensureLive() {
@@ -189,9 +192,11 @@ async function loadGroups() {
   if(status.phase!=='connected') throw Object.assign(new Error('ACCOUNT_NOT_CONNECTED'),{httpStatus:401});
   if(Date.now()<cooldown) throw new Error('FLOOD_WAIT_ACTIVE');
   await ensureLive();
-  const list=await client.getDialogs({limit:500});
-  dialogsLimited=list.length>=500;
-  dialogs=new Map(list.filter(d=>d.isGroup || d.isChannel).map(d=>[d.id.toString(),d]));
+  const list=await client.getDialogs({});
+  dialogsLimited=false;
+  dialogs=new Map(readableDialogs(new Map(list.map(d=>[d.id.toString(),d]))));
+  const folderData=dialogFolders((await client.getDialogFilters()).filters,dialogs);
+  telegramFolders=folderData.folders;folderMemberships=folderData.memberships;
 }
 async function allowedGroup(id) {
   if(!selection.includes(id)) throw Object.assign(new Error('GROUP_NOT_ALLOWED'),{httpStatus:403});
