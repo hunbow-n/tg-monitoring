@@ -75,11 +75,16 @@ export function buildMessages({ prompt, groupTitle, lines }) {
   ];
 }
 
-export function parseFindings(text, byId) {
-  let raw = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
+// Модели любят оборачивать JSON в ```json … ``` и добавлять текст вокруг — берём сам объект.
+export function parseJsonReply(text) {
+  const raw = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
   const start = raw.indexOf('{'), end = raw.lastIndexOf('}');
   if (start < 0 || end < start) throw new Error('MODEL_RETURNED_NO_JSON');
-  const data = JSON.parse(raw.slice(start, end + 1));
+  return JSON.parse(raw.slice(start, end + 1));
+}
+
+export function parseFindings(text, byId) {
+  const data = parseJsonReply(text);
   const list = Array.isArray(data.findings) ? data.findings : [];
   const result = [];
   for (const f of list) {

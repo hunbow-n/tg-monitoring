@@ -68,21 +68,18 @@ export function messageRecord(message, group, topics = new Map()) {
     hasMedia: !!message.media, media: mediaInfo(message.media),
   };
 }
+const queryNumber = query => (key, fallback, min, max) => {
+  const n = query[key] === undefined || query[key] === '' ? fallback : Number(query[key]);
+  if (!Number.isSafeInteger(n) || n < min || n > max) throw new Error(`INVALID_${key.toUpperCase()}`);
+  return n;
+};
 export function pageParams(query) {
-  const number = (key, fallback, min, max) => {
-    const n = query[key] === undefined || query[key] === '' ? fallback : Number(query[key]);
-    if (!Number.isSafeInteger(n) || n < min || n > max) throw new Error(`INVALID_${key.toUpperCase()}`);
-    return n;
-  };
+  const number = queryNumber(query);
   return { limit: number('limit', 50, 1, 100), before: number('before', 0, 0, 2147483647), topicId: number('topicId', 0, 0, 2147483647) };
 }
 // Параметры выгрузки истории: с какого сообщения / с какого момента, сколько максимум.
 export function historyParams(query) {
-  const number = (key, fallback, min, max) => {
-    const n = query[key] === undefined || query[key] === '' ? fallback : Number(query[key]);
-    if (!Number.isSafeInteger(n) || n < min || n > max) throw new Error(`INVALID_${key.toUpperCase()}`);
-    return n;
-  };
+  const number = queryNumber(query);
   const p = {
     afterId: number('afterId', 0, 0, 2147483647),
     since: number('since', 0, 0, 4102444800),

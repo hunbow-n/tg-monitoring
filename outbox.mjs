@@ -52,6 +52,10 @@ export function validateSend(input, now = Date.now()) {
     topicId: integer(input.topicId ?? 0, 0, 2147483647, 'топик'),
     replyToMessageId: integer(input.replyToMessageId ?? 0, 0, 2147483647, 'ответ на сообщение') };
 }
+// Тот же idempotencyKey с другим содержимым — ошибка, а не повтор.
+export const conflicts = (existing, value, input) =>
+  ['recipient','text','photoPath','format','topicId','replyToMessageId'].some(k => existing[k] !== value[k]) ||
+  (input.sendAt != null && existing.sendAt !== value.sendAt);
 export function createOutbox({ records, persist, resolve, deliver, canSend = async () => {}, now = Date.now }) {
   // A process may die after Telegram accepted the send but before local persistence.
   for (const r of records) if (r.status === 'sending') { r.status = 'unknown'; r.error = 'Процесс остановился во время отправки. Проверьте Telegram; автоматического повтора нет.'; }
@@ -61,8 +65,7 @@ export function createOutbox({ records, persist, resolve, deliver, canSend = asy
     const value = validateSend(input, now());
     const existing = records.find(r => r.idempotencyKey === value.idempotencyKey);
     if (existing) {
-      if (['recipient','text','photoPath','format','topicId','replyToMessageId'].some(k => existing[k] !== value[k]) ||
-          (input.sendAt != null && existing.sendAt !== value.sendAt)) throw new Error('Этот idempotencyKey уже использован для другого сообщения.');
+      if (conflicts(existing, value, input)) throw new Error('Этот idempotencyKey уже использован для другого сообщения.');
       return existing;
     }
     const record = { ...value, ...metadata, id: randomUUID(), status: 'pending', createdAt: now() };

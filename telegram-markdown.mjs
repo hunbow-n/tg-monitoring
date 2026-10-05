@@ -50,10 +50,12 @@ function linkAt(text, index) {
   return { label, url, end: closeUrl + 1 };
 }
 
-function entityFor(className, offset, length, extra = {}) {
-  const Entity = Api[className];
-  return new Entity({offset, length, ...extra});
-}
+const entityFor = (className, offset, length, extra = {}) => new Api[className]({offset, length, ...extra});
+// Копия сущности со сдвигом: при склейке фрагментов смещения меняются.
+const shifted = ({className, offset, length, url, language, collapsed}, by) =>
+  entityFor(className, offset + by, length, {...(url ? {url} : {}), ...(language ? {language} : {}), ...(collapsed ? {collapsed} : {})});
+const byOffset = (a, b) => a.offset - b.offset || b.length - a.length ||
+  (a.className === 'MessageEntityTextUrl' ? -1 : b.className === 'MessageEntityTextUrl' ? 1 : 0);
 
 function parseSegment(input, {links = true, code = false} = {}) {
   let message = '';
@@ -61,13 +63,7 @@ function parseSegment(input, {links = true, code = false} = {}) {
   const append = part => {
     const offset = message.length;
     message += part.message;
-    for (const entity of part.entities) {
-      const extra = {};
-      if (entity.url) extra.url = entity.url;
-      if (entity.language) extra.language = entity.language;
-      if (entity.collapsed) extra.collapsed = true;
-      entities.push(entityFor(entity.className, entity.offset + offset, entity.length, extra));
-    }
+    for (const entity of part.entities) entities.push(shifted(entity, offset));
     return offset;
   };
 
@@ -123,8 +119,7 @@ function parseSegment(input, {links = true, code = false} = {}) {
     i++;
   }
 
-  entities.sort((a, b) => a.offset - b.offset || b.length - a.length ||
-    (a.className === 'MessageEntityTextUrl' ? -1 : b.className === 'MessageEntityTextUrl' ? 1 : 0));
+  entities.sort(byOffset);
   return {message, entities};
 }
 
@@ -175,8 +170,7 @@ export function parseMarkdown(text) {
         block.collapsed ? {collapsed:true} : {}));
     }
   }
-  result.entities.sort((a, b) => a.offset - b.offset || b.length - a.length ||
-    (a.className === 'MessageEntityTextUrl' ? -1 : b.className === 'MessageEntityTextUrl' ? 1 : 0));
+  result.entities.sort(byOffset);
   delete result.offsets;
   return result;
 }
@@ -189,15 +183,8 @@ function joinParts(parts, separator) {
     const offset = message.length;
     offsets.push(offset);
     message += parts[i].message;
-    for (const entity of parts[i].entities) {
-      const extra = {};
-      if (entity.url) extra.url = entity.url;
-      if (entity.language) extra.language = entity.language;
-      if (entity.collapsed) extra.collapsed = true;
-      entities.push(entityFor(entity.className, entity.offset + offset, entity.length, extra));
-    }
+    for (const entity of parts[i].entities) entities.push(shifted(entity, offset));
   }
-  entities.sort((a, b) => a.offset - b.offset || b.length - a.length ||
-    (a.className === 'MessageEntityTextUrl' ? -1 : b.className === 'MessageEntityTextUrl' ? 1 : 0));
+  entities.sort(byOffset);
   return {message, entities, offsets};
 }

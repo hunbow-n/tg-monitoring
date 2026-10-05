@@ -1,3 +1,4 @@
+import { parseJsonReply } from './analysis.mjs';
 export const REVIEW_SCHEMA = {type:'object',properties:{intent:{type:'string',enum:['buyer','research','vendor','closed','other']},relevant:{type:'boolean'},eligible:{type:'boolean'},reason:{type:'string'},message:{type:'string'}},required:['intent','relevant','eligible','reason','message']};
 export function reviewMessages({message,context,prompt,action}) {
   return [
@@ -16,7 +17,7 @@ message: если eligible=true и нужна адаптация, напиши 2
   ];
 }
 export function parseReview(text) {
- const value=JSON.parse(text.trim().replace(/^```(?:json)?\s*/i,'').replace(/```\s*$/,''));
+ const value=parseJsonReply(text);
  const relevant=value.relevant===true&&['buyer','research'].includes(value.intent);
  return {...value,relevant,eligible:relevant&&value.intent==='buyer'&&value.eligible===true};
 }
