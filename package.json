@@ -1,1 +1,15 @@
-{"name":"tg-monitoring","version":"0.1.0","private":true,"type":"module","scripts":{"start":"node server.mjs","test":"node --test"},"dependencies":{"express":"4.21.2","qrcode":"1.5.4","telegram":"npm:teleproto@1.229.0"}}
+{
+  "name": "tg-monitoring",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "express": "4.21.2",
+    "qrcode": "1.5.4",
+    "telegram": "npm:teleproto@1.229.0"
+  }
+}
