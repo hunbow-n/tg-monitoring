@@ -20,19 +20,8 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
-// .env читаем сами: без зависимостей и без флагов запуска, чтобы работало и на Node 20.
-function loadEnvFile(file) {
-  let text; try { text = readFileSync(file, 'utf8'); } catch { return; }
-  for (const raw of text.split('\n')) {
-    const line = raw.trim().replace(/^export\s+/, '');
-    if (!line || line.startsWith('#')) continue;
-    const eq = line.indexOf('=');
-    if (eq < 1) continue;
-    const key = line.slice(0, eq).trim(), value = line.slice(eq + 1).trim().replace(/^(['"])(.*)\1$/, '$2');
-    if (process.env[key] === undefined) process.env[key] = value;
-  }
-}
-loadEnvFile(path.join(root, '.env'));
+// Уже заданные переменные окружения .env не перекрывает.
+try { process.loadEnvFile(path.join(root, '.env')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
 const dir = process.env.MONITOR_PRIVATE_DIR || path.join(root, 'private');
 mkdirSync(dir, { recursive: true, mode: 0o700 });
 chmodSync(dir, 0o700);
