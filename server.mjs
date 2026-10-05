@@ -163,18 +163,17 @@ app.post('/api/password',route(async(req,res)=>{
 }));
 app.get('/api/groups',route(async(req,res)=>{
   await loadGroups();
-  res.json({groups:[...dialogs].map(([id,d])=>publicGroup(id,d)),folders:telegramFolders,limited:dialogsLimited});
+  res.json({groups:[...dialogs].map(([id,d])=>publicGroup(id,d)),folders:telegramFolders});
 }));
 app.post('/api/selection',route(async(req,res)=>{
   if(!Array.isArray(req.body.ids)||req.body.ids.some(id=>!dialogs.has(id))) return res.status(400).json({error:'Выберите группы из загруженного списка.'});
   selection=[...new Set(req.body.ids)];save('selection.json',selection);res.json({ok:true});
 }));
-let dialogsLimited=false;
 function selectedGroups() {
   return selection.map(id=>publicGroup(id,dialogs.get(id)));
 }
 const sourceKind = d => d?.entity?.self ? 'saved' : d?.entity?.bot ? 'bot' : d?.isUser ? 'user' : d?.entity?.broadcast ? 'channel' : 'group';
-const publicGroup = (id,d) => ({id,title:d?.entity?.self?'Избранное':(d?.title||null),date:d?.date||0,forum:!!d?.entity?.forum,kind:sourceKind(d),folders:folderMemberships.get(id)||[]});
+const publicGroup = (id,d) => ({id,title:d?.entity?.self?'Избранное':(d?.title||(d?'Без названия':null)),date:d?.date||0,forum:!!d?.entity?.forum,kind:sourceKind(d),folders:folderMemberships.get(id)||[]});
 // Поднимаем соединение, если сокет отвалился при живой сессии: иначе Telegram отвечает
 // «Cannot send requests while disconnected», а статус продолжает показывать «подключён».
 async function ensureLive() {
@@ -187,7 +186,6 @@ async function loadGroups() {
   if(Date.now()<cooldown) throw new Error('FLOOD_WAIT_ACTIVE');
   await ensureLive();
   const list=await client.getDialogs({});
-  dialogsLimited=false;
   dialogs=new Map(readableDialogs(new Map(list.map(d=>[d.id.toString(),d]))));
   const folderData=dialogFolders((await client.getDialogFilters()).filters,dialogs);
   telegramFolders=folderData.folders;folderMemberships=folderData.memberships;

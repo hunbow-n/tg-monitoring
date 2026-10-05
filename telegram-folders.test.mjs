@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Api } from 'telegram';
 import * as folderLogic from './telegram-folders.mjs';
+import { sourceSections } from './public/source-sections.mjs';
 
 const { dialogFolders } = folderLogic;
 
@@ -62,14 +63,19 @@ test('keeps Telegram folder order and puts pinned chats before selected and rece
     {id:'middle',kind:'group',title:'Средний',date:50,folders:[2]},
     {id:'other',kind:'group',title:'Другая папка',date:200,folders:[3]},
   ];
-  const sections = folderLogic.sourceSections?.(sources,[{id:2,title:'Работа',pinned:['middle','new']},{id:3,title:'Новости',pinned:[]}],new Set(['selected-old']),2);
-  assert.deepEqual(sections?.map(s=>[s.title,s.sources.map(x=>x.id)]),[
+  const sections = sourceSections(sources,[{id:2,title:'Работа',pinned:['middle','new']},{id:3,title:'Новости',pinned:[]}],new Set(['selected-old']),2);
+  assert.deepEqual(sections.map(s=>[s.title,s.sources.map(x=>x.id)]),[
     ['Избранное',['saved']],['Работа',['middle','new','selected-old']],['Новости',['other']],
   ]);
 });
 
 test('search ignores the per-folder limit and finds sources by folder title', () => {
   const sources = Array.from({length:55},(_,i)=>({id:String(i),kind:'group',title:`Чат ${i}`,date:i,folders:[2]}));
-  const sections = folderLogic.sourceSections?.(sources,[{id:2,title:'Работа'}],new Set(),50,'работа');
-  assert.equal(sections?.[0].sources.length,55);
+  const sections = sourceSections(sources,[{id:2,title:'Работа'}],new Set(),50,'работа');
+  assert.equal(sections[0].sources.length,55);
+});
+
+test('источник без названия не ломает поиск',()=>{
+ const sections=sourceSections([{id:'1',kind:'user',title:null,date:1,folders:[]},{id:'2',kind:'group',title:'Чат',date:2,folders:[]}],[],new Set(),50,'чат');
+ assert.deepEqual(sections.map(s=>s.sources.map(x=>x.id)),[['2']]);
 });

@@ -1,5 +1,4 @@
 import { getPeerId } from 'telegram/Utils.js';
-export { sourceSections } from './public/source-sections.mjs';
 
 const peerIds = peers => new Set((peers || []).map(peer => getPeerId(peer)));
 const folderTitle = filter => filter.title?.text?.trim() || `Папка ${filter.id}`;

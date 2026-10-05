@@ -1,7 +1,7 @@
-const byActivity = (a,b) => (b.date || 0) - (a.date || 0) || a.title.localeCompare(b.title,'ru');
+const byActivity = (a,b) => (b.date || 0) - (a.date || 0) || (a.title || '').localeCompare(b.title || '','ru');
 
 function orderedSources(sources, selected, limit, query, folderMatches, pinned=[]) {
-  const matches = sources.filter(source => folderMatches || source.title.toLocaleLowerCase().includes(query));
+  const matches = sources.filter(source => folderMatches || (source.title || '').toLocaleLowerCase().includes(query));
   const byId = new Map(matches.map(source => [source.id,source]));
   const pinnedSources = pinned.map(id => byId.get(id)).filter(Boolean);
   const pinnedIds = new Set(pinnedSources.map(source => source.id));

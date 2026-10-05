@@ -2,187 +2,297 @@
 <html lang="ru">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>AIANT Monitor</title>
 <link rel="stylesheet" href="/style.css">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <body>
 <header>
-  <strong>AIANT <span>Monitor</span></strong>
-  <nav>
-    <a href="#connection">Подключение</a><a href="#read">Сообщения</a><a href="#rules">Правила</a><a href="#findings">Находки</a><a href="#outgoing">Отправка</a><a href="#agents">Агенты</a>
+  <div class="bar">
+    <strong class="brand">AIANT <span>Monitor</span></strong>
+    <span id="statusPill" class="pill">Проверяем…</span>
+  </div>
+  <nav id="tabs">
+    <a href="#findings" data-tab="findings">Находки <span id="newBadge" class="badge" hidden></span></a>
+    <a href="#rules" data-tab="rules">Правила</a>
+    <a href="#chats" data-tab="chats">Чаты</a>
+    <a href="#outgoing" data-tab="outgoing">Отправка</a>
+    <a href="#settings" data-tab="settings">Настройки</a>
   </nav>
 </header>
 <main>
-  <div class="intro">
-    <p class="eyebrow">ВАШИ ГРУППЫ · ВАШИ ПРАВИЛА</p>
-    <h1>Важное из Telegram.<br>В одном месте.</h1>
-    <p>Подключите аккаунт, выберите чаты, опишите промптом, что искать, — программа сама будет читать и присылать находки.</p>
+  <section id="onboarding" hidden>
+    <h2>Первые шаги</h2>
+    <p>Программа читает выбранные чаты Telegram и по вашему промпту находит важное.</p>
+    <ol id="steps" class="steps"></ol>
+  </section>
+
+  <!-- ===== Находки ===== -->
+  <div class="tab" data-tab="findings">
+    <section>
+      <div class="head-row">
+        <h2>Что нашлось</h2>
+        <button id="markSeen" class="secondary small" hidden>Отметить все просмотренными</button>
+      </div>
+      <div class="filters">
+        <label>Правило<select id="findingFilter"><option value="">Все</option></select></label>
+        <label>Важность<select id="findingImportance"><option value="">Любая</option><option value="high">Важно</option><option value="medium">Важно и полезно</option></select></label>
+        <label>Поиск<input id="findingSearch" type="search" placeholder="Текст, автор, чат"></label>
+        <label class="check"><input id="findingNewOnly" type="checkbox"> Только новые</label>
+      </div>
+      <div id="findingList"><p class="empty">Находки появятся после первого запуска правила.</p></div>
+    </section>
   </div>
 
-  <div class="grid">
-    <section id="connection">
-      <p class="step">01 / ПОДКЛЮЧЕНИЕ</p>
-      <h2>Ваш аккаунт</h2>
-      <details id="settings">
-        <summary>API-реквизиты приложения</summary>
-        <p>Получите свои реквизиты в API development tools на my.telegram.org. Каждый пользователь подключает свой аккаунт.</p>
-        <form id="configForm">
-          <label>App api_id<input id="apiId" inputmode="numeric" required placeholder="Числовой ID"></label>
-          <label>App api_hash<input id="apiHash" type="password" autocomplete="off" required placeholder="32 символа"></label>
-          <button>Сохранить на этом компьютере</button>
-        </form>
-        <p id="configInfo"></p>
-      </details>
-      <p id="state">Проверяем локальные настройки…</p>
-      <button id="connect">Подключить Telegram</button>
-      <button id="cancel" class="secondary" hidden>Отменить вход</button>
-      <button id="reconnect" class="secondary" hidden>Переподключить</button>
-      <div id="qrbox" hidden>
-        <img id="qr" alt="QR-код подключения Telegram">
-        <p>Telegram на телефоне → Настройки → Устройства → Подключить устройство.</p>
-        <small>QR обновляется автоматически в течение двух минут. После сканирования страница обновится сама.</small>
+  <!-- ===== Правила ===== -->
+  <div class="tab" data-tab="rules">
+    <section>
+      <div class="head-row">
+        <h2>Правила</h2>
+        <button id="ruleNew">+ Новое правило</button>
       </div>
-      <form id="passwordForm" hidden>
-        <label>Пароль двухфакторной защиты<input id="password" type="password" autocomplete="off" required></label>
-        <button>Подтвердить</button>
+      <span id="ruleInfo" role="status"></span>
+      <div id="ruleList"></div>
+    </section>
+
+    <section id="ruleEditor" hidden>
+      <div class="head-row">
+        <h2 id="ruleEditorTitle">Новое правило</h2>
+        <button type="button" id="ruleReset" class="secondary small">Закрыть</button>
+      </div>
+      <form id="ruleForm" class="rule-form">
+        <fieldset>
+          <legend>1. Где искать</legend>
+          <div class="grid3">
+            <label>Название<input id="ruleName" maxlength="120" required placeholder="Например: запросы на разработку"></label>
+            <label>Чат<select id="ruleGroup"></select></label>
+            <label>Топик<select id="ruleTopic"><option value="0">Все топики</option></select></label>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>2. Что искать</legend>
+          <div class="templates">Шаблоны:
+            <button type="button" class="chip-btn" data-template="leads">Ищут подрядчика</button>
+            <button type="button" class="chip-btn" data-template="mentions">Упоминания темы</button>
+            <button type="button" class="chip-btn" data-template="questions">Вопросы без ответа</button>
+          </div>
+          <label>Промпт: что искать и что вернуть<textarea id="rulePrompt" rows="5" required placeholder="Найди сообщения, где кто-то ищет подрядчика или исполнителя. Укажи, что нужно, бюджет и сроки, если они есть."></textarea></label>
+          <div class="inline">
+            <label>Первый разбор и проверка за, часов<input id="ruleLookback" type="number" min="1" max="720" value="24" required></label>
+            <button type="button" id="ruleOnce" class="secondary">Проверить промпт сейчас</button>
+          </div>
+          <p class="muted">Проверка ничего не отправляет: результат появится в «Последних запусках» и в «Находках».</p>
+        </fieldset>
+
+        <fieldset>
+          <legend>3. Как часто и кто разбирает</legend>
+          <div class="grid3">
+            <label>Проверять каждые, минут<input id="ruleInterval" type="number" min="5" max="10080" value="60" required>
+              <span class="presets"><button type="button" class="chip-btn" data-interval="15">15 мин</button><button type="button" class="chip-btn" data-interval="60">час</button><button type="button" class="chip-btn" data-interval="360">6 ч</button><button type="button" class="chip-btn" data-interval="1440">сутки</button></span>
+            </label>
+            <label>Исполнитель<select id="ruleWorker">
+              <option value="default">Как по умолчанию</option>
+              <option value="ollama">Локальная модель</option>
+              <option value="api">Облачная модель по API</option>
+              <option value="agent">Внешний агент</option>
+            </select></label>
+            <label class="check"><input id="ruleEnabled" type="checkbox" checked> Включить расписание</label>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>4. Что делать с находкой</legend>
+          <div class="grid3">
+            <label>Действие<select id="ruleAction">
+              <option value="none">Только сохранить находку</option>
+              <option value="notify">Уведомить меня</option>
+              <option value="dm">Написать автору в личку</option>
+              <option value="reply">Ответить на заявку в чате</option>
+            </select></label>
+            <label data-show="action">Минимальная важность<select id="ruleImportance"><option value="high">Высокая</option><option value="medium">Средняя и выше</option><option value="low">Любая</option></select></label>
+            <label data-show="notify">Кому уведомлять<input id="ruleRecipient" value="me" placeholder="me — Избранное, или @username"></label>
+          </div>
+          <label data-show="action"><span id="ruleActionTextLabel">Текст сообщения</span><textarea id="ruleActionText" rows="3" maxlength="4096"></textarea></label>
+        </fieldset>
+
+        <fieldset data-show="action">
+          <legend>5. Контакт с автором заявки</legend>
+          <p class="muted warn">Сообщения уйдут от вашего аккаунта. Отбор делает модель, и она может ошибаться. Пишем только по новым сообщениям, появившимся после настройки действия, и не больше 20 контактов в сутки.</p>
+          <label data-show="notify">Текст первого контакта (необязательно)<textarea id="ruleContactText" rows="3" maxlength="4096" placeholder="Если заполнено, этот текст уйдёт автору в личку, когда заявка пройдёт критерии ниже."></textarea></label>
+          <label>Критерии: кому подходит предложение и какие заявки исключать<textarea id="ruleContactCriteria" rows="3" maxlength="4096" placeholder="Обязательно, если правило пишет людям."></textarea></label>
+          <label class="check"><input id="rulePersonalize" type="checkbox"> Адаптировать текст под заявку (модель перепишет его на основе вашего)</label>
+          <div class="grid3">
+            <label>Максимум контактов за запуск<input id="ruleMaxContacts" type="number" min="1" max="20" value="3"></label>
+            <label>Не писать одному автору повторно, часов<input id="ruleContactCooldown" type="number" min="1" max="8760" value="720"></label>
+          </div>
+        </fieldset>
+
+        <div class="actions">
+          <button id="ruleSubmit">Добавить правило</button>
+          <span id="ruleFormInfo" role="status"></span>
+        </div>
       </form>
-      <p id="error" role="alert"></p>
-      <p class="note">API-реквизиты и сессия остаются на этом компьютере. Сохранённая сессия восстанавливается при запуске программы — это нужно, чтобы правила работали по расписанию. Коды входа сами не запрашиваются.</p>
     </section>
 
     <section>
-      <p class="step">02 / ИСТОЧНИКИ</p>
-      <h2>Выбранные чаты</h2>
-      <p>Программа читает только отмеченные чаты: личные диалоги, группы и каналы.</p>
-      <button id="groupsLoad" class="secondary" disabled>Обновить чаты</button>
-      <input id="search" placeholder="Найти чат или папку" aria-label="Поиск чатов и папок" hidden>
-      <div id="groups"><p class="empty">Список появится после подключения.</p></div>
-      <button id="save" hidden>Сохранить выбор</button>
-      <p id="saved" role="status"></p>
+      <h2>Последние запуски</h2>
+      <div id="jobList"></div>
     </section>
   </div>
 
-  <section class="wide" id="read">
-    <p class="step">03 / СООБЩЕНИЯ</p>
-    <h2>Сообщения выбранных чатов</h2>
-    <div class="toolbar">
-      <label>Источник<select id="readGroup"></select></label>
-      <label>Топик<select id="readTopic" disabled><option value="0">Все топики</option></select></label>
-      <button id="readBtn">Прочитать</button>
+  <!-- ===== Чаты ===== -->
+  <div class="tab" data-tab="chats">
+    <div class="grid">
+      <section>
+        <div class="head-row">
+          <h2>Отслеживаемые чаты</h2>
+          <button id="groupsLoad" class="secondary small" disabled>Обновить список</button>
+        </div>
+        <p>Программа читает только отмеченные чаты: личные диалоги, группы и каналы.</p>
+        <div class="filters" id="groupTools" hidden>
+          <label>Поиск<input id="search" type="search" placeholder="Чат или папка"></label>
+          <label class="check"><input id="onlySelected" type="checkbox"> Только отмеченные</label>
+        </div>
+        <div id="groups"><p class="empty">Список появится после подключения Telegram.</p></div>
+        <div id="saveBar" class="savebar" hidden>
+          <span id="saved" role="status"></span>
+          <button id="save">Сохранить выбор</button>
+        </div>
+      </section>
+
+      <section id="read">
+        <h2>Сообщения</h2>
+        <div class="toolbar">
+          <label>Чат<select id="readGroup"></select></label>
+          <label>Топик<select id="readTopic" disabled><option value="0">Все топики</option></select></label>
+          <button id="readBtn">Прочитать</button>
+        </div>
+        <span id="readInfo" role="status"></span>
+        <div id="messages"></div>
+        <button id="readMore" class="secondary" hidden>Показать ещё</button>
+      </section>
     </div>
-    <div id="messages"></div>
-    <button id="readMore" class="secondary" hidden>Показать ещё</button>
-  </section>
+  </div>
 
-  <section class="wide" id="llmBox">
-    <p class="step">04 / ИИ-ИСПОЛНИТЕЛЬ</p>
-    <h2>Кто разбирает сообщения</h2>
-    <p>Промпт правила выполняет выбранный исполнитель. По умолчанию — локальная модель через Ollama: переписка не покидает компьютер.</p>
-    <form id="llmForm" class="cols">
-      <fieldset>
-        <legend>По умолчанию</legend>
-        <label class="radio"><input type="radio" name="defaultWorker" value="ollama"> Локальная модель (Ollama)</label>
-        <label class="radio"><input type="radio" name="defaultWorker" value="api"> Облачная модель по API-ключу</label>
-        <label class="radio"><input type="radio" name="defaultWorker" value="agent"> Внешний ИИ-агент через API программы</label>
-      </fieldset>
-      <fieldset>
-        <legend>Ollama</legend>
-        <label>Адрес<input id="ollamaUrl" placeholder="http://127.0.0.1:11434"></label>
-        <label>Модель<select id="ollamaModel"></select></label>
-        <label>Контекст, токенов<input id="ollamaCtx" inputmode="numeric"></label>
-      </fieldset>
-      <fieldset>
-        <legend>API (OpenAI-совместимый)</legend>
-        <label>Адрес<input id="apiUrl" placeholder="https://api.openai.com/v1"></label>
-        <label>Модель<input id="apiModel" placeholder="gpt-4.1-mini"></label>
-        <label>Ключ<input id="apiKey" type="password" autocomplete="off" placeholder="sk-…"></label>
-        <small id="apiKeyInfo"></small>
-      </fieldset>
-      <div class="actions"><button>Сохранить</button><span id="llmSaved" role="status"></span></div>
-    </form>
-  </section>
-
-  <section class="wide" id="rules">
-    <p class="step">05 / ПРАВИЛА</p>
-    <h2>Что искать и как часто</h2>
-    <form id="ruleForm" class="rule-form">
-      <label>Название<input id="ruleName" maxlength="120" required placeholder="Например: запросы на разработку"></label>
-      <label>Источник<select id="ruleGroup"></select></label>
-      <label>Топик<select id="ruleTopic"><option value="0">Все топики</option></select></label>
-      <label class="full">Промпт — что искать и что вернуть<textarea id="rulePrompt" rows="5" required placeholder="Найди сообщения, где кто-то ищет подрядчика или исполнителя. Укажи, что нужно, бюджет и сроки, если они есть."></textarea></label>
-      <label>Проверять каждые, минут<input id="ruleInterval" type="number" min="5" max="10080" value="60" required></label>
-      <label>При первом запуске взять за, часов<input id="ruleLookback" type="number" min="1" max="720" value="24" required></label>
-      <label>Исполнитель<select id="ruleWorker">
-        <option value="default">Как по умолчанию</option>
-        <option value="ollama">Локальная модель</option>
-        <option value="api">API-ключ</option>
-        <option value="agent">Внешний агент</option>
-      </select></label>
-      <label>Действие при находке<select id="ruleAction">
-        <option value="none">Только сохранить находку</option><option value="notify">Уведомить меня</option>
-        <option value="dm">Написать автору в личку</option><option value="reply">Ответить на заявку в чате</option>
-      </select></label>
-      <label>Адресат уведомлений<input id="ruleRecipient" value="me" placeholder="me — Избранное, или @username"></label>
-      <label>Минимальная важность<select id="ruleImportance"><option value="high">Высокая</option><option value="medium">Средняя</option><option value="low">Любая</option></select></label>
-      <label class="full">Текст сообщения / заголовок уведомления<textarea id="ruleActionText" rows="3" maxlength="4096" placeholder="Точный текст от вашего имени. Для уведомлений добавятся заявка и ссылка."></textarea></label>
-      <label class="full">Первый контакт при уведомлении — необязательно<textarea id="ruleContactText" rows="3" maxlength="4096" placeholder="Если заполнено: при высокой важности и дополнительной проверке отправить этот текст автору в личку."></textarea></label>
-      <label class="check full"><input id="rulePersonalize" type="checkbox"> Адаптировать первый контакт под заявку (модель формулирует текст на основе указанного выше)</label>
-      <label class="full">Критерии первого контакта<textarea id="ruleContactCriteria" rows="3" maxlength="4096" placeholder="Кому подходит ваше предложение; какие заявки исключать. Обязательно при первом контакте."></textarea></label>
-      <label>Максимум контактов за запуск<input id="ruleMaxContacts" type="number" min="1" max="20" value="3"></label>
-      <label>Не писать одному автору повторно, часов<input id="ruleContactCooldown" type="number" min="1" max="8760" value="720"></label>
-      <p class="full muted">Первый контакт — только по новым сообщениям после настройки действия. Уведомления включают и первый период разбора. Отбор модели может ошибаться; журнал показывает каждую отправку. Разовый разбор ниже ничего не отправляет.</p>
-      <label class="check"><input id="ruleEnabled" type="checkbox" checked> Включить расписание</label>
-      <div class="actions full">
-        <button id="ruleSubmit">Добавить правило</button>
-        <button type="button" id="ruleOnce" class="secondary">Разобрать один раз сейчас</button>
-        <button type="button" id="ruleReset" class="secondary" hidden>Отменить редактирование</button>
-        <span id="ruleInfo" role="status"></span>
+  <!-- ===== Отправка ===== -->
+  <div class="tab" data-tab="outgoing">
+    <section>
+      <h2>Сообщение от вашего аккаунта</h2>
+      <form id="sendForm" class="rule-form">
+        <label>Адресаты, по одному на строке<textarea id="sendRecipients" rows="3" required placeholder="me — ваше «Избранное»&#10;@username&#10;ID чата"></textarea></label>
+        <label>Добавить отслеживаемый чат<select id="sendPick"></select></label>
+        <label id="sendTopicWrap" hidden>Топик<select id="sendTopic"></select></label>
+        <label>Текст<textarea id="sendText" rows="5" maxlength="4096" required></textarea></label>
+        <label class="check"><input id="sendMarkdown" type="checkbox"> Разметка Markdown: **жирный**, _курсив_, [ссылка](https://…), `код`, &gt; цитата</label>
+        <div class="grid3">
+          <label>Отправить в указанное время<input id="sendAt" type="datetime-local"><small id="sendTz"></small></label>
+          <label>Ответ на сообщение (ID)<input id="sendReply" type="number" min="0" value="0"><small>Проще нажать «Ответить» у сообщения в разделе «Чаты».</small></label>
+        </div>
+        <div class="actions"><button id="sendSubmit">Отправить</button><button type="button" id="sendCancel" class="secondary" hidden>Изменить</button><span id="sendInfo" role="status"></span></div>
+      </form>
+      <p class="muted">Без времени сообщение отправится сразу. Очередь сохраняется после перезапуска, но в момент отправки программа должна работать.</p>
+    </section>
+    <section>
+      <div class="head-row">
+        <h2>Журнал отправки</h2>
+        <label>Статус<select id="outboxFilter">
+          <option value="">Все</option><option value="pending">Ожидает</option><option value="sent">Отправлено</option><option value="failed">Ошибка</option><option value="unknown">Неизвестно</option><option value="cancelled">Отменено</option>
+        </select></label>
       </div>
-    </form>
-    <div id="ruleList"></div>
-    <h3>Последние запуски</h3>
-    <div id="jobList"></div>
-  </section>
+      <div id="outboxList"></div>
+    </section>
+  </div>
 
-  <section class="wide" id="findings">
-    <div class="head-row">
-      <div><p class="step">06 / НАХОДКИ</p><h2>Что нашлось</h2></div>
-      <label>Правило<select id="findingFilter"><option value="">Все</option></select></label>
+  <!-- ===== Настройки ===== -->
+  <div class="tab" data-tab="settings">
+    <div class="grid">
+      <section id="connection">
+        <h2>Telegram</h2>
+        <details id="credentials">
+          <summary>API-реквизиты приложения</summary>
+          <p>Получите свои реквизиты в разделе API development tools на my.telegram.org.</p>
+          <form id="configForm">
+            <label>App api_id<input id="apiId" inputmode="numeric" required placeholder="Числовой ID"></label>
+            <label>App api_hash<input id="apiHash" type="password" autocomplete="off" required placeholder="32 символа"></label>
+            <button>Сохранить на этом компьютере</button>
+          </form>
+          <p id="configInfo" class="muted"></p>
+        </details>
+        <p id="state">Проверяем локальные настройки…</p>
+        <button id="connect">Подключить Telegram</button>
+        <button id="cancel" class="secondary" hidden>Отменить вход</button>
+        <button id="reconnect" class="secondary" hidden>Переподключить</button>
+        <div id="qrbox" hidden>
+          <img id="qr" alt="QR-код подключения Telegram">
+          <p>Telegram на телефоне → Настройки → Устройства → Подключить устройство.</p>
+          <small>QR-код обновляется сам в течение двух минут. После сканирования страница обновится.</small>
+        </div>
+        <form id="passwordForm" hidden>
+          <label>Пароль двухфакторной защиты<input id="password" type="password" autocomplete="off" required></label>
+          <button>Подтвердить</button>
+        </form>
+        <p id="error" role="alert"></p>
+        <details class="more"><summary>Где хранятся данные</summary>
+          <p class="muted">API-реквизиты и сессия хранятся только на этом компьютере. Сессия восстанавливается при запуске, чтобы правила работали по расписанию. Отключить программу можно в Telegram → Настройки → Устройства.</p>
+        </details>
+      </section>
+
+      <section id="agents">
+        <h2>API для ИИ-агентов</h2>
+        <p>Claude, Codex или другой агент на этом компьютере сможет читать отслеживаемые чаты и запускать разбор.</p>
+        <p class="warn">С этим ключом агент также может отправлять сообщения от вашего аккаунта и создавать правила. Выдавайте ключ только агенту, которому доверяете.</p>
+        <button id="keyNew">Выдать ключ</button>
+        <button id="keyShow" class="secondary" hidden>Показать инструкцию</button>
+        <button id="keyRevoke" class="secondary danger" hidden>Отозвать ключ</button>
+        <span id="agentInfo" role="status"></span>
+        <div id="agentBox" hidden>
+          <p>Скопируйте текст и отправьте агенту первым сообщением:</p>
+          <textarea id="agentText" rows="12" readonly></textarea>
+          <button id="agentCopy">Скопировать</button>
+        </div>
+      </section>
     </div>
-    <div id="findingList"><p class="empty">Находки появятся после первого запуска правила.</p></div>
-  </section>
 
-  <section class="wide" id="outgoing">
-    <h2>Сообщения от вашего аккаунта</h2>
-    <form id="sendForm" class="rule-form">
-      <label class="full">Адресаты: по одному на строке<textarea id="sendRecipients" rows="2" required placeholder="me или @username; для группы — её ID"></textarea></label>
-      <label class="full">Текст<textarea id="sendText" rows="4" maxlength="4096" required></textarea></label>
-      <label>Отправить в указанное время<input id="sendAt" type="datetime-local"></label>
-      <label>ID топика (0 — без топика)<input id="sendTopic" type="number" min="0" value="0"></label>
-      <label>ID сообщения для ответа (0 — без ответа)<input id="sendReply" type="number" min="0" value="0"></label>
-      <div class="actions full"><button>Поставить в очередь отправки</button><span id="sendInfo" role="status"></span></div>
-    </form>
-    <p>Без времени — отправить сейчас. Очередь сохранится после перезапуска; программа должна работать в момент отправки. me — ваше «Избранное».</p>
-    <div id="outboxList"></div>
-  </section>
-
-  <section class="wide" id="agents">
-    <p class="step">07 / API ДЛЯ ИИ-АГЕНТОВ</p>
-    <h2>Подключить Claude, Codex или другого агента</h2>
-    <p>Агент на этом компьютере сможет читать выбранные чаты, запускать разбор встроенной моделью и брать задачи из очереди. По ключу агент также может создавать правила, отправлять сообщения от вашего аккаунта и планировать рассылку. Чтение ограничено выбранными источниками.</p>
-    <button id="keyNew">Выдать ключ</button>
-    <button id="keyShow" class="secondary" hidden>Показать инструкцию для агента</button>
-    <button id="keyRevoke" class="secondary danger" hidden>Отозвать ключ</button>
-    <div id="agentBox" hidden>
-      <p>Скопируйте текст и отправьте агенту первым сообщением:</p>
-      <textarea id="agentText" rows="12" readonly></textarea>
-      <button id="agentCopy">Скопировать</button>
-      <span id="agentCopied" role="status"></span>
-    </div>
-  </section>
+    <section id="llmBox">
+      <h2>Кто разбирает сообщения</h2>
+      <p>Промпт правила выполняет выбранный исполнитель. С локальной моделью переписка не покидает компьютер.</p>
+      <form id="llmForm">
+        <fieldset>
+          <legend>Исполнитель по умолчанию</legend>
+          <label class="radio"><input type="radio" name="defaultWorker" value="ollama"> Локальная модель (Ollama)</label>
+          <label class="radio"><input type="radio" name="defaultWorker" value="api"> Облачная модель по API-ключу</label>
+          <label class="radio"><input type="radio" name="defaultWorker" value="agent"> Внешний ИИ-агент через API программы</label>
+          <label class="check muted"><input id="llmAll" type="checkbox"> Показать настройки всех исполнителей</label>
+        </fieldset>
+        <div class="cols">
+          <fieldset data-worker="ollama">
+            <legend>Ollama</legend>
+            <label>Адрес<input id="ollamaUrl" placeholder="http://127.0.0.1:11434"></label>
+            <label>Модель<select id="ollamaModel"></select></label>
+            <label>Контекст, токенов<input id="ollamaCtx" inputmode="numeric"><small>Сколько текста модель видит за раз. 16 000–32 000 подходят для большинства машин с 16 ГБ памяти.</small></label>
+            <button type="button" class="secondary small" data-check="ollama">Проверить связь</button>
+          </fieldset>
+          <fieldset data-worker="api">
+            <legend>API (OpenAI-совместимый)</legend>
+            <label>Адрес<input id="apiUrl" placeholder="https://api.openai.com/v1"></label>
+            <label>Модель<input id="apiModel" placeholder="gpt-4.1-mini"></label>
+            <label>Ключ<input id="apiKey" type="password" autocomplete="off" placeholder="sk-…"><small id="apiKeyInfo"></small></label>
+            <button type="button" class="secondary small" data-check="api">Проверить связь</button>
+          </fieldset>
+          <fieldset data-worker="agent">
+            <legend>Внешний агент</legend>
+            <p class="muted">Задачи ждут в очереди, пока агент их не заберёт. Ключ для агента выдаётся в блоке «API для ИИ-агентов» выше.</p>
+          </fieldset>
+        </div>
+        <div class="actions"><button>Сохранить</button><span id="llmSaved" role="status"></span></div>
+      </form>
+    </section>
+  </div>
 
   <footer>AIANT Monitor · локальное приложение · мониторинг и отправка от вашего аккаунта</footer>
 </main>
+<div id="toasts" aria-live="polite"></div>
 <script type="module" src="/app.js"></script>
 </body>
 </html>
