@@ -361,8 +361,9 @@ async function performActions(job, found, context = null) {
     let review={relevant:true,eligible:true,message:job.action.text};
     const worker=effectiveWorker(job)==='agent'?llm.defaultWorker:effectiveWorker(job);
     if(!['ollama','api'].includes(worker)){job.actionResults.push({messageId:m.id,status:'skipped',reason:'Нет модели для проверки находки'});continue;}
-    const result=await chat(llm,worker,reviewMessages({message:m,context,prompt:job.prompt,action:job.action}),{schema:REVIEW_SCHEMA,model:job.model});
-    try{review=parseReview(result.text);}catch{review={relevant:false,eligible:false,reason:'Некорректный ответ проверяющей модели'};}
+    // Сбой проверки одной находки не валит задачу: иначе находки уже сохранены, а курсор не сдвинут — дубли.
+    try{review=parseReview((await chat(llm,worker,reviewMessages({message:m,context,prompt:job.prompt,action:job.action}),{schema:REVIEW_SCHEMA,model:job.model})).text);}
+    catch(e){review={relevant:false,eligible:false,reason:'Проверяющая модель не ответила: '+String(e.message).slice(0,150)};}
     if(!review.relevant){job.actionResults.push({messageId:m.id,status:'skipped',reason:review.reason||'Не подтверждено проверкой'});continue;}
     const metadata={accountId:senderAccountId,source:'rule',ruleId:job.ruleId,jobId:job.id,action:job.action,sourceGroupId:job.groupId,sourceMessageId:m.id,sourceDate:m.date,sourceSenderId:m.senderId,sourceLink:m.link,reviewReason:String(review.reason||'').slice(0,500)};
     if(job.action.mode==='notify'&&!outgoing.some(r=>r.idempotencyKey===key)) {
@@ -403,7 +404,7 @@ app.post(['/api/rules/:id','/v1/rules/:id'],route(async(req,res)=>{
   const i=rules.findIndex(r=>r.id===req.params.id);if(i<0) return res.sendStatus(404);
   rules[i]=validateRule(req.body,selection,rules[i]);persistJobs();res.json(rules[i]);
 }));
-app.post(['/api/rules/:id/toggle','/v1/rules/:id/toggle'],route(async(req,res)=>{const rule=rules.find(r=>r.id===req.params.id);if(!rule) return res.sendStatus(404);rule.enabled=!rule.enabled;rule.nextRun=Date.now()+rule.intervalMinutes*60000;persistJobs();res.json(rule);}));
+app.post(['/api/rules/:id/toggle','/v1/rules/:id/toggle'],route(async(req,res)=>{const rule=rules.find(r=>r.id===req.params.id);if(!rule) return res.sendStatus(404);rule.enabled=!rule.enabled;if(rule.enabled&&rule.action?.enabledAt)rule.action={...rule.action,enabledAt:Date.now()};rule.nextRun=Date.now()+rule.intervalMinutes*60000;persistJobs();res.json(rule);}));
 app.post(['/api/rules/:id/run','/v1/rules/:id/run'],route(async(req,res)=>{const rule=rules.find(r=>r.id===req.params.id);if(!rule||!selection.includes(rule.groupId)) return res.sendStatus(404);const job=enqueueRule(rule,jobs);persistJobs();res.json({added:!!job});}));
 app.post(['/api/rules/:id/delete','/v1/rules/:id/delete'],route(async(req,res)=>{rules=rules.filter(r=>r.id!==req.params.id);jobs=jobs.filter(j=>j.ruleId!==req.params.id||!['pending'].includes(j.status));persistJobs();res.json({ok:true});}));
 app.post('/api/analyze',route(async(req,res)=>{const job=adHocJob({...req.body,source:'manual'},selection);jobs.push(job);persistJobs();res.json(publicJob(job));}));
@@ -444,18 +445,16 @@ app.post('/v1/jobs/:id/result',route(async(req,res)=>{
   if(!job)return res.sendStatus(404);
   if(effectiveWorker(job)!=='agent'||job.completing||!['pending','running'].includes(job.status))return res.status(409).json({error:'Job already completed'});
   if(typeof req.body.result!=='string'||!req.body.result.trim()||req.body.result.length>100000)return res.status(400).json({error:'result must be a nonempty string, max 100000 characters'});
-  job.completing=true;
-  try {
   const lastMessageId=Number(req.body.lastMessageId||0);
-  const group=dialogs.get(job.groupId);
-  const added=agentFindings(job,group,Array.isArray(req.body.findings)?req.body.findings:[]);
+  const added=agentFindings(job,dialogs.get(job.groupId),Array.isArray(req.body.findings)?req.body.findings:[]);
   job.result=req.body.result;job.status='running';job.findingsCount=added;
   if(Number.isSafeInteger(lastMessageId)&&lastMessageId>0) job.maxMessageId=lastMessageId;
-  await performActions(job,findings.filter(f=>f.jobId===job.id));
-  job.status='done';job.completedAt=Date.now();
-  advanceRule(job);
-  persistJobs();res.json({ok:true,findings:added,actionResults:job.actionResults||[]});
-  } catch(e) {job.status='failed';job.error=String(e.message).slice(0,300);job.completedAt=Date.now();advanceRule(job);throw e;} finally {delete job.completing;persistJobs();}
+  job.completing=true;persistJobs();
+  // Действия могут идти минутами (история + проверка моделью) — агент не держит запрос, итог в GET /v1/jobs/{id}.
+  res.status(202).json({ok:true,findings:added,status:job.status});
+  try { await performActions(job,findings.filter(f=>f.jobId===job.id)); job.status='done'; }
+  catch(e) { job.status='failed'; job.error=String(e.message).slice(0,300); }
+  finally { job.completedAt=Date.now(); advanceRule(job); delete job.completing; persistJobs(); }
 }));
 app.get('/v1/findings',(req,res)=>{
   const since=Number(req.query.since||0);
@@ -485,6 +484,7 @@ function advanceRule(job) {
 
 // ---- Локальный исполнитель: одна задача за раз ----
 let working=false;
+const AGENT_JOB_TIMEOUT_MS=60*60*1000;
 async function runJob(job) {
   const worker=effectiveWorker(job);
   job.status='running';job.startedAt=Date.now();job.progress='Собираем сообщения';job.worker_used=worker;job.model_used=job.model||(worker==='ollama'?llm.ollama.model:llm.api.model);persistJobs();
@@ -532,6 +532,10 @@ const sendWorker=setInterval(()=>{if(status.phase==='connected'&&Date.now()>=coo
 const scheduler=setInterval(()=>{
   let changed=false;
   for(const rule of rules) if(rule.enabled&&selection.includes(rule.groupId)&&Date.now()>=rule.nextRun) {enqueueRule(rule,jobs);rule.nextRun=Date.now()+rule.intervalMinutes*60000;changed=true;}
+  // Агент взял задачу и пропал: без этого правило больше никогда не запустится (enqueueRule ждёт завершения).
+  for(const job of jobs) if(job.status==='running'&&job.claimedBy&&!job.completing&&Date.now()-job.startedAt>AGENT_JOB_TIMEOUT_MS) {
+    job.status='failed';job.error='Агент не вернул результат за час.';job.completedAt=Date.now();advanceRule(job);changed=true;
+  }
   if(changed)persistJobs();
 },10000);
 app.use(express.static(path.join(root,'public')));

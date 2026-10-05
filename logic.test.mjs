@@ -73,3 +73,12 @@ test('Настройки модели: ключ не уходит в брауз�
   assert.equal(validateLlm({ api: { apiKey: '' } }, llm).api.apiKey, 'sk-1', 'пустое поле не стирает ключ');
   assert.throws(() => validateLlm({ ollama: { baseUrl: 'ftp://x' } }, llm), /Адрес/);
 });
+
+test('Включение правила начинает новую границу для первых контактов',()=>{
+ const action={mode:'dm',text:'Здравствуйте'};
+ const off=validateRule({name:'Тест',prompt:'ищи',groupId:'g1',intervalMinutes:30,enabled:false,action},['g1']);
+ off.action.enabledAt=1;
+ assert.ok(validateRule({enabled:true},['g1'],off).action.enabledAt>1);
+ const on={...off,enabled:true};
+ assert.equal(validateRule({name:'Новое'},['g1'],on).action.enabledAt,1);
+});

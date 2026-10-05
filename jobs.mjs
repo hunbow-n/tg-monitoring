@@ -25,7 +25,8 @@ export function validateRule(input, selection, existing) {
   const now = Date.now();
   const rule = {
     id: existing?.id || randomUUID(), name: base.name.trim(), ...analysis, intervalMinutes, lookbackHours,
-    action: validateAction(base.action, existing && existing.groupId === base.groupId && existing.topicId === analysis.topicId ? existing.action : undefined),
+    // Включение правила — новая граница по времени: не пишем авторам того, что пришло, пока правило было выключено.
+    action: validateAction(base.action, existing?.enabled && existing.groupId === base.groupId && existing.topicId === analysis.topicId ? existing.action : undefined),
     enabled: base.enabled === true, createdAt: existing?.createdAt || now,
     nextRun: existing && existing.intervalMinutes === intervalMinutes ? existing.nextRun : now + intervalMinutes * 60000,
     lastMessageId: existing?.lastMessageId || 0,
