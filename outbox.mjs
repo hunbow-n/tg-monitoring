@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { lstatSync } from 'node:fs';
+import path from 'node:path';
 
 const integer = (value, min, max, label) => {
   const n = Number(value);
@@ -22,8 +24,21 @@ function validateText(text) {
   if (typeof text !== 'string' || !text.trim() || text.length > 4096) throw new Error('Текст: от 1 до 4096 символов.');
   return text.trim();
 }
+function validatePhotoPath(value) {
+  if (value == null || value === '') return undefined;
+  if (typeof value !== 'string' || !path.isAbsolute(value)) throw new Error('Путь к фото должен быть абсолютным.');
+  let stat;
+  try { stat = lstatSync(value); } catch (e) { if (e.code === 'ENOENT') throw new Error('Файл фото не найден.'); throw e; }
+  if (stat.isSymbolicLink()) throw new Error('Файл фото не должен быть символической ссылкой.');
+  if (!stat.isFile()) throw new Error('Путь к фото должен указывать на файл.');
+  if (!['.jpg','.jpeg','.png','.webp'].includes(path.extname(value).toLowerCase())) throw new Error('Фото должно быть JPEG, PNG или WebP.');
+  if (!stat.size || stat.size > 20 * 1024 * 1024) throw new Error('Размер фото должен быть от 1 байта до 20 МБ.');
+  return value;
+}
 export function validateSend(input, now = Date.now()) {
   const text = validateText(input.text);
+  const photoPath = validatePhotoPath(input.photoPath);
+  if (input.format != null && input.format !== 'markdown') throw new Error('Неизвестный формат текста.');
   let recipient = typeof input.recipient === 'string' ? input.recipient.trim() : '';
   recipient = recipient.replace(/^@?https?:\/\/(?:www\.)?t\.me\//i, '').replace(/^@?t\.me\//i, '').replace(/^@/, '');
   if (recipient !== 'me' && !/^(?:[a-zA-Z][a-zA-Z0-9_]{3,31}|-?[1-9][0-9]{0,19})$/.test(recipient)) throw new Error('Адресат: @username, ссылка t.me/username или Telegram ID.');
@@ -31,7 +46,7 @@ export function validateSend(input, now = Date.now()) {
   if (typeof idempotencyKey !== 'string' || !/^[a-zA-Z0-9:._-]{1,160}$/.test(idempotencyKey)) throw new Error('Нужен idempotencyKey: 1–160 латинских букв, цифр или :._-');
   const sendAt = input.sendAt == null ? now : typeof input.sendAt === 'number' ? input.sendAt : Date.parse(input.sendAt);
   if (!Number.isSafeInteger(sendAt) || sendAt < 0 || sendAt > now + 366 * 86400000) throw new Error('sendAt: дата ISO или Unix ms, не позднее года вперёд.');
-  return { recipient: recipient.toLowerCase(), text, idempotencyKey, sendAt,
+  return { recipient: recipient.toLowerCase(), text, idempotencyKey, sendAt, ...(photoPath ? {photoPath} : {}), ...(input.format ? {format:input.format} : {}),
     topicId: integer(input.topicId ?? 0, 0, 2147483647, 'топик'),
     replyToMessageId: integer(input.replyToMessageId ?? 0, 0, 2147483647, 'ответ на сообщение') };
 }
@@ -44,7 +59,7 @@ export function createOutbox({ records, persist, resolve, deliver, canSend = asy
     const value = validateSend(input, now());
     const existing = records.find(r => r.idempotencyKey === value.idempotencyKey);
     if (existing) {
-      if (['recipient','text','topicId','replyToMessageId'].some(k => existing[k] !== value[k]) ||
+      if (['recipient','text','photoPath','format','topicId','replyToMessageId'].some(k => existing[k] !== value[k]) ||
           (input.sendAt != null && existing.sendAt !== value.sendAt)) throw new Error('Этот idempotencyKey уже использован для другого сообщения.');
       return existing;
     }

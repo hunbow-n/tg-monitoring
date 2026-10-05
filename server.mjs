@@ -11,6 +11,7 @@ import { validateRule, enqueueRule, adHocJob, trimJobs } from './jobs.mjs';
 import { mergeLlm, publicLlm, validateLlm, listModels, chat } from './llm.mjs';
 import { FINDINGS_SCHEMA, chunkMessages, chunkBudget, buildMessages, parseFindings, findingsToText } from './analysis.mjs';
 import { agentHelp } from './agent-help.mjs';
+import { sendOutgoing } from './telegram-send.mjs';
 import { timingSafeEqual, randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync, renameSync, chmodSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -267,6 +268,7 @@ async function sourceMessage(groupId, messageId) {
 }
 const outbox = createOutbox({ records: outgoing, persist: () => save('outbox.json', outgoing),
   canSend: async record => {
+    validateSend(record);
     if (status.phase !== 'connected' || !senderAccountId) throw new Error('ACCOUNT_NOT_CONNECTED');
     if (record.accountId !== senderAccountId) throw new Error('SENDER_ACCOUNT_CHANGED');
     if (Date.now() < cooldown) throw new Error('FLOOD_WAIT_ACTIVE');
@@ -305,9 +307,7 @@ const outbox = createOutbox({ records: outgoing, persist: () => save('outbox.jso
   },
   deliver: async (record, entity) => {
     try {
-      const sent = await client.sendMessage(entity,{message:record.text,parseMode:false,linkPreview:false,
-        replyTo:record.replyToMessageId || (record.topicId > 1 ? record.topicId : undefined),
-        topMsgId:record.topicId > 1 ? record.topicId : undefined});
+      const sent = await sendOutgoing(client,entity,record);
       if (!sent?.id) throw new Error('TELEGRAM_RESPONSE_WITHOUT_MESSAGE_ID');
       return {id:sent.id,date:sent.date,link:entity.className==='Channel'?`https://t.me/c/${entity.id}/${record.topicId>1?record.topicId+'/':''}${sent.id}`:null};
     } catch(e) { if(e.seconds) fail(e); throw e; }
@@ -331,7 +331,7 @@ for (const prefix of ['/api','/v1']) {
     const keys = new Map();
     for (const input of req.body.messages) {
       const value=validateSend(input), previous=keys.get(value.idempotencyKey)||outgoing.find(r=>r.idempotencyKey===value.idempotencyKey);
-      if(previous&&(['recipient','text','topicId','replyToMessageId'].some(k=>previous[k]!==value[k])||(input.sendAt!=null&&previous.sendAt!==value.sendAt))) throw new Error('Конфликт idempotencyKey в рассылке.');
+      if(previous&&(['recipient','text','photoPath','format','topicId','replyToMessageId'].some(k=>previous[k]!==value[k])||(input.sendAt!=null&&previous.sendAt!==value.sendAt))) throw new Error('Конфликт idempotencyKey в рассылке.');
       keys.set(value.idempotencyKey,value);
     }
     const messages=[];for(const input of req.body.messages)messages.push(await enqueueOutgoing(input));

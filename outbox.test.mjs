@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createOutbox, validateSend, validateAction, actionCandidates } from './outbox.mjs';
+import { mkdtempSync, writeFileSync, symlinkSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 const request = (extra={}) => ({recipient:'@TrueRuslan',text:'Тест',idempotencyKey:'test:1',...extra});
 test('Адресаты, время и идемпотентность валидируются',()=>{
  assert.equal(validateSend(request()).recipient,'trueruslan');
@@ -32,9 +35,31 @@ test('Сбой сети после начала отправки и рестар
  const box=createOutbox(deps);const item=box.enqueue(request());await box.tick();assert.equal(item.status,'unknown');
  item.status='sending';const restored=createOutbox(deps);assert.equal(item.status,'unknown');await restored.tick();assert.equal(calls,1);
 });
+test('Формат Markdown валидируется и учитывается при повторе idempotencyKey',()=>{
+ assert.equal(validateSend(request()).format,undefined);
+ assert.equal(validateSend(request({format:'markdown'})).format,'markdown');
+ assert.throws(()=>validateSend(request({format:'html'})),/формат/);
+ const records=[],box=createOutbox({records,persist(){},resolve:async()=>({}),deliver:async()=>({id:1,date:1})});
+ box.enqueue(request({format:'markdown'}));
+ assert.throws(()=>box.enqueue(request()),/idempotencyKey/);
+});
 test('Telegram RPC отказ явно отмечен failed',async()=>{
  const records=[];const box=createOutbox({records,persist(){},resolve:async()=>({}),deliver:async()=>{throw Object.assign(new Error('denied'),{errorMessage:'USER_IS_BLOCKED'});}});
  const item=box.enqueue(request());await box.tick();assert.equal(item.status,'failed');assert.equal(item.error,'USER_IS_BLOCKED');
+});
+test('Фото валидируется и участвует в идемпотентности',()=>{
+ const dir=mkdtempSync(path.join(tmpdir(),'aiant-photo-test-'));
+ try {
+  const photo=path.join(dir,'cover.jpg');writeFileSync(photo,Buffer.from([0xff,0xd8,0xff,0xd9]));
+  const link=path.join(dir,'link.jpg');symlinkSync(photo,link);
+  assert.equal(validateSend(request({photoPath:photo})).photoPath,photo);
+  assert.throws(()=>validateSend(request({photoPath:'cover.jpg'})),/абсолютным/);
+  assert.throws(()=>validateSend(request({photoPath:path.join(dir,'missing.jpg')})),/не найден/);
+  assert.throws(()=>validateSend(request({photoPath:link})),/символической ссылкой/);
+  const records=[],box=createOutbox({records,persist(){},resolve:async()=>({}),deliver:async()=>({id:1,date:1})});
+  box.enqueue(request({photoPath:photo}));
+  assert.throws(()=>box.enqueue(request({photoPath:null})),/idempotencyKey/);
+ } finally {rmSync(dir,{recursive:true,force:true});}
 });
 test('Автоконтакты: только новые реальные авторы; уведомления могут включать историю',()=>{
  const now=100000,action=validateAction({mode:'dm',text:'Здравствуйте'},null,now);
