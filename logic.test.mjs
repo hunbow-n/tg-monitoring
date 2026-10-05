@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chunkMessages, parseFindings, formatMessage } from './analysis.mjs';
 import { validateRule, enqueueRule, adHocJob } from './jobs.mjs';
-import { historyParams, messageRecord } from './telegram-data.mjs';
+import { historyParams, messageRecord, mediaInfo, mediaThumb } from './telegram-data.mjs';
 import { validateLlm, mergeLlm, publicLlm } from './llm.mjs';
 
 const msg = (id, text, extra = {}) => ({ id, date: 1758550000 + id, text, senderName: 'Анна', topicTitle: null, link: `https://t.me/c/1/${id}`, hasMedia: false, ...extra });
@@ -81,4 +81,26 @@ test('Включение правила начинает новую границ
  assert.ok(validateRule({enabled:true},['g1'],off).action.enabledAt>1);
  const on={...off,enabled:true};
  assert.equal(validateRule({name:'Новое'},['g1'],on).action.enabledAt,1);
+});
+
+test('Вложения описываются по метаданным, превью — только уменьшенная копия', () => {
+  const photo = { className: 'MessageMediaPhoto', photo: { sizes: [{ type: 'i' }, { type: 'm' }, { type: 'x' }, { type: 'y' }] } };
+  assert.deepEqual(mediaInfo(photo), { kind: 'photo', label: 'фото', thumb: true });
+  assert.equal(mediaThumb(photo), 'x');
+  const pdf = { className: 'MessageMediaDocument', document: { mimeType: 'application/pdf', size: 2202010, thumbs: [], attributes: [{ className: 'DocumentAttributeFilename', fileName: 'ТЗ.pdf' }] } };
+  assert.equal(mediaInfo(pdf).label, 'файл: ТЗ.pdf, 2,1 МБ');
+  assert.equal(mediaThumb(pdf), null, 'без превью документ не скачивается');
+  const voice = { className: 'MessageMediaDocument', document: { attributes: [{ className: 'DocumentAttributeAudio', voice: true, duration: 75 }] } };
+  assert.equal(mediaInfo(voice).label, 'голосовое, 1:15');
+  const poll = { className: 'MessageMediaPoll', poll: { question: { text: 'Когда созвон?' }, answers: [{ text: { text: 'Утром' } }, { text: 'Вечером' }] } };
+  assert.equal(mediaInfo(poll).label, 'опрос: Когда созвон? — Утром / Вечером');
+  assert.equal(mediaInfo({ className: 'MessageMediaWebPage', webpage: { className: 'WebPagePending' } }), null);
+  assert.equal(mediaInfo(null), null);
+});
+
+test('Модель видит описание вложения вместе с подписью', () => {
+  const media = { kind: 'file', label: 'файл: ТЗ.pdf, 2,1 МБ', thumb: false };
+  assert.match(formatMessage(msg(8, '', { hasMedia: true, media })), /\n\[файл: ТЗ\.pdf, 2,1 МБ\]$/);
+  assert.match(formatMessage(msg(9, 'Смотрите ТЗ', { hasMedia: true, media })), /\[файл: ТЗ\.pdf, 2,1 МБ\]\nСмотрите ТЗ$/);
+  assert.match(formatMessage(msg(10, '', { hasMedia: true })), /\[вложение без подписи\]/);
 });

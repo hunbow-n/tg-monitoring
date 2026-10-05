@@ -42,7 +42,8 @@ export function formatMessage(m) {
   if (m.replyToMessageId) parts.push(`ответ на id=${m.replyToMessageId}`);
   let text = m.text.replace(/\s+\n/g, '\n').trim();
   if (text.length > MAX_MESSAGE_CHARS) text = text.slice(0, MAX_MESSAGE_CHARS) + '…';
-  if (!text) text = m.hasMedia ? '[вложение без подписи]' : '[пусто]';
+  if (m.media) text = `[${m.media.label}]` + (text ? '\n' + text : '');
+  else if (!text) text = m.hasMedia ? '[вложение без подписи]' : '[пусто]';
   return parts.join(' · ') + '\n' + text;
 }
 
@@ -92,7 +93,7 @@ export function parseFindings(text, byId) {
       importance: ['high', 'medium', 'low'].includes(f.importance) ? f.importance : 'medium',
       messages: ids.map(id => {
         const m = byId.get(id);
-        return { id, date: m.date, link: m.link, topicTitle: m.topicTitle, senderName: m.senderName, text: m.text.slice(0, 500) };
+        return { id, date: m.date, link: m.link, topicId: m.topicId ?? null, topicTitle: m.topicTitle, senderId: m.senderId ?? null, senderUsername: m.senderUsername ?? null, senderName: m.senderName, text: m.text.slice(0, 500), media: m.media ?? null };
       }),
     });
   }

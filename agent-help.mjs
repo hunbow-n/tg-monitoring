@@ -20,7 +20,9 @@ GET  /v1/groups/{id}/history?hours=24&topicId=&afterId=&since=&max=500
      afterId — только сообщения новее этого id (для инкрементального чтения);
      topicId — один топик; max — до 3000 (по умолчанию 500). truncated=true — упёрлись в max.
      Сообщение: {id, date (unix, сек), text, senderName, senderUsername, topicId, topicTitle,
-                 replyToMessageId, link, hasMedia}
+                 replyToMessageId, link, hasMedia, media}
+     media — описание вложения или null: {kind: photo|video|round|voice|audio|gif|sticker|file|link|poll|geo|contact|dice|other,
+             label — текст для чтения («файл: ТЗ.pdf, 2,1 МБ», «опрос: …»), thumb — есть ли превью}
 
 GET  /v1/groups/{id}/messages?limit=50&before=&topicId=
      Постраничное чтение от новых к старым. Следующая страница: before=nextBefore.

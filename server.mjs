@@ -6,7 +6,7 @@ import { clientOptions } from './telegram-options.mjs';
 import { TelegramClient, Api } from 'telegram';
 import { StringSession } from 'telegram/sessions/index.js';
 import QRCode from 'qrcode';
-import { messageRecord, topicIdOf, pageParams, historyParams } from './telegram-data.mjs';
+import { messageRecord, topicIdOf, pageParams, historyParams, mediaThumb } from './telegram-data.mjs';
 import { dialogFolders, readableDialogs } from './telegram-folders.mjs';
 import { validateRule, enqueueRule, adHocJob, trimJobs } from './jobs.mjs';
 import { mergeLlm, publicLlm, validateLlm, listModels, chat } from './llm.mjs';
@@ -254,6 +254,25 @@ async function collectHistory(id,{afterId=0,since=0,max=500,topicId=0},onProgres
 }
 app.get('/api/messages/:id',route(async(req,res)=>res.json(await getMessages(req.params.id,req.query))));
 app.get('/api/topics/:id',route(async(req,res)=>res.json(await getTopics(req.params.id,req.query))));
+// Превью вложения для интерфейса. Держим последние 200 в памяти, чтобы не дёргать Telegram при каждом показе.
+const thumbCache=new Map();
+app.get('/api/media/:id/:msg',route(async(req,res)=>{
+  const msgId=Number(req.params.msg);
+  if(!Number.isSafeInteger(msgId)||msgId<1) throw new Error('INVALID_MESSAGE_ID');
+  const group=await allowedGroup(req.params.id), key=req.params.id+':'+msgId;
+  let image=thumbCache.get(key);
+  if(!image) {
+    const [message]=await client.getMessages(group.inputEntity,{ids:[msgId]});
+    const thumb=mediaThumb(message?.media);
+    if(!thumb) return res.sendStatus(404);
+    image=await client.downloadMedia(message,{thumb});
+    if(!image?.length) return res.sendStatus(404);
+    thumbCache.set(key,image);
+    if(thumbCache.size>200) thumbCache.delete(thumbCache.keys().next().value);
+  }
+  const webp=image.subarray(0,4).toString()==='RIFF'&&image.subarray(8,12).toString()==='WEBP';
+  res.set('Cache-Control','private, max-age=86400').type(webp?'image/webp':'image/jpeg').send(image);
+}));
 
 // ---- Исходящие: один транспорт, постоянная очередь и журнал ----
 async function sourceMessage(groupId, messageId) {
