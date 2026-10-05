@@ -48,7 +48,7 @@ test('Telegram RPC отказ явно отмечен failed',async()=>{
  const item=box.enqueue(request());await box.tick();assert.equal(item.status,'failed');assert.equal(item.error,'USER_IS_BLOCKED');
 });
 test('Фото валидируется и участвует в идемпотентности',()=>{
- const dir=mkdtempSync(path.join(tmpdir(),'aiant-photo-test-'));
+ const dir=mkdtempSync(path.join(tmpdir(),'aiant-photo-test-'));process.env.MONITOR_MEDIA_DIR=dir;
  try {
   const photo=path.join(dir,'cover.jpg');writeFileSync(photo,Buffer.from([0xff,0xd8,0xff,0xd9]));
   const link=path.join(dir,'link.jpg');symlinkSync(photo,link);
@@ -71,4 +71,17 @@ test('Автоконтакты: только новые реальные авт�
  assert.equal(validateAction(action,action,now+1000).enabledAt,now);
  assert.equal(validateAction({...action,text:'Изменён'},action,now+1000).enabledAt,now+1000);
  assert.throws(()=>validateAction({mode:'notify',contactText:'Привет'}),/Текст/);
+});
+
+test('Фото только из папки media программы',()=>{
+ const media=mkdtempSync(path.join(tmpdir(),'aiant-media-')),outside=mkdtempSync(path.join(tmpdir(),'aiant-outside-'));
+ try {
+  process.env.MONITOR_MEDIA_DIR=media;
+  const inside=path.join(media,'a.png'),other=path.join(outside,'b.png');
+  writeFileSync(inside,'x');writeFileSync(other,'x');
+  const send=photoPath=>validateSend({recipient:'me',text:'t',idempotencyKey:'k',photoPath});
+  assert.equal(send(inside).photoPath,inside);
+  assert.throws(()=>send(other),/private\/media/);
+  assert.throws(()=>send(path.join(media,'..',path.basename(outside),'b.png')),/private\/media/);
+ } finally {rmSync(media,{recursive:true,force:true});rmSync(outside,{recursive:true,force:true});delete process.env.MONITOR_MEDIA_DIR;}
 });

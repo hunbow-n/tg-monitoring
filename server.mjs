@@ -1,5 +1,5 @@
 import express from 'express';
-import { REVIEW_SCHEMA, reviewMessages, parseReview } from './review.mjs';
+import { REVIEW_SCHEMA, reviewMessages, parseReview, injectedContact } from './review.mjs';
 import { createOutbox, validateSend, actionCandidates } from './outbox.mjs';
 import { getPeerId } from 'telegram/Utils.js';
 import { clientOptions } from './telegram-options.mjs';
@@ -25,6 +25,9 @@ try { process.loadEnvFile(path.join(root, '.env')); } catch (e) { if (e.code !==
 const dir = process.env.MONITOR_PRIVATE_DIR || path.join(root, 'private');
 mkdirSync(dir, { recursive: true, mode: 0o700 });
 chmodSync(dir, 0o700);
+// Фото для отправки берём только отсюда: агент не должен выносить произвольные файлы с диска.
+process.env.MONITOR_MEDIA_DIR ||= path.join(dir, 'media');
+mkdirSync(process.env.MONITOR_MEDIA_DIR, { recursive: true, mode: 0o700 });
 const read = (name, fallback) => { try { return JSON.parse(readFileSync(path.join(dir, name), 'utf8')); } catch (e) { if(e.code === 'ENOENT') return fallback; throw e; } };
 function save(name, value) { const p = path.join(dir, name); writeFileSync(p + '.tmp', JSON.stringify(value), {mode:0o600}); renameSync(p + '.tmp', p); chmodSync(p, 0o600); }
 // Реквизиты приложения: сначала .env, иначе то, что ввели в интерфейсе.
@@ -54,6 +57,8 @@ const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
 const origins = hosts.map(h => 'http://' + h);
 const origin = origins[0];
 const app = express();
+// Иначе /V1/… и /API/… доходят до маршрутов в обход проверок ключа и токена ниже.
+app.set('case sensitive routing', true);
 app.use((req,res,next) => {
   res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'"});
   if(!hosts.includes(req.headers.host)) return res.sendStatus(403);
@@ -372,7 +377,7 @@ async function performActions(job, found, context = null) {
     if(contacts>=job.action.maxPerRun){job.actionResults.push({messageId:m.id,status:'skipped',reason:'Лимит контактов за запуск'});continue;}
     if(outgoing.some(r=>r.idempotencyKey===contactKey || (r.source==='rule' && (r.deliveryMode||r.action?.mode)!=='notify' && r.sourceSenderId===m.senderId && r.status!=='cancelled' && r.createdAt>Date.now()-job.action.cooldownHours*3600000))) continue;
     const text=job.action.personalize?review.message:(job.action.contactText||job.action.text);
-    if(typeof text!=='string'||!text.trim()||text.length>1500||/https?:\/\//i.test(text)){job.actionResults.push({messageId:m.id,status:'skipped',reason:'Некорректный текст первого контакта'});continue;}
+    if(typeof text!=='string'||!text.trim()||text.length>1500||/https?:\/\//i.test(text)||(job.action.personalize&&injectedContact(text))){job.actionResults.push({messageId:m.id,status:'skipped',reason:'Некорректный текст первого контакта'});continue;}
     const mode=job.action.mode==='reply'?'reply':'dm';
     const contact=outbox.enqueue({recipient:mode==='dm'?m.senderId:job.groupId,text,idempotencyKey:contactKey,
       topicId:mode==='reply'?(m.topicId||0):0,replyToMessageId:mode==='reply'?m.id:0},{...metadata,deliveryMode:mode});

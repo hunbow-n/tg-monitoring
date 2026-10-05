@@ -25,6 +25,9 @@ test('Локальный API закрывает секреты и не начи�
   assert.equal((await fetch(base+'/api/selection',{method:'POST',headers:{'Content-Type':'application/json','X-Monitor-Token':status.token},body:JSON.stringify({ids:['123']})})).status,400);
   assert.equal((await (await fetch(base+'/api/status')).json()).phase,'idle');
   assert.equal((await fetch(base+'/v1/groups')).status,401);
+  // Регистр пути не должен обходить проверку ключа и токена.
+  assert.notEqual((await fetch(base+'/V1/outbox')).status,200);
+  assert.notEqual((await fetch(base+'/API/agent-key/reveal',{method:'POST'})).status,200);
   assert.equal((await fetch(base+'/v1/messages/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({recipient:'me',text:'test',idempotencyKey:'no-auth'})})).status,401);
   assert.equal((await fetch(base+'/api/messages/send',{method:'POST'})).status,403);
   assert.equal((await fetch(base+'/v1/help')).status,200);

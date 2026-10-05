@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseReview,reviewMessages} from './review.mjs';
+import {parseReview,reviewMessages,injectedContact} from './review.mjs';
 test('Проверка не принимает рекламу и закрытую заявку даже при eligible=true',()=>{
  for(const intent of ['vendor','closed','other']){const r=parseReview(JSON.stringify({intent,relevant:true,eligible:true}));assert.equal(r.relevant,false);assert.equal(r.eligible,false);}
  assert.equal(parseReview('{"intent":"research","relevant":true,"eligible":true}').eligible,false);
@@ -9,4 +9,9 @@ test('Проверка не принимает рекламу и закрыту�
 test('Проверяющий получает последующее закрытие от того же автора',()=>{
  const messages=reviewMessages({message:{id:2,senderId:'a',text:'Ищу'},context:[{id:3,senderId:'a',text:'Нашёл разработчика'},{id:4,senderId:'b',text:'Нерелевантное'}],prompt:'p',action:{}});
  assert.match(messages[1].content,/Нашёл разработчика/);assert.doesNotMatch(messages[1].content,/Нерелевантное/);
+});
+
+test('Персонализированный контакт без ссылок, упоминаний и номеров',()=>{
+ for(const bad of ['Вступайте в t.me/scam','Пишите @scam_support','Оплата на 4276 1234 5678 9012','Смотрите scam.ru','Звоните +7 916 123-45-67'])assert.equal(injectedContact(bad),true,bad);
+ assert.equal(injectedContact('Здравствуйте! Видел вашу задачу по CRM, могу помочь. Какие сроки?'),false);
 });

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { lstatSync } from 'node:fs';
+import { lstatSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 
 const integer = (value, min, max, label) => {
@@ -31,6 +31,8 @@ function validatePhotoPath(value) {
   try { stat = lstatSync(value); } catch (e) { if (e.code === 'ENOENT') throw new Error('Файл фото не найден.'); throw e; }
   if (stat.isSymbolicLink()) throw new Error('Файл фото не должен быть символической ссылкой.');
   if (!stat.isFile()) throw new Error('Путь к фото должен указывать на файл.');
+  const media = process.env.MONITOR_MEDIA_DIR, relative = media ? path.relative(realpathSync(media), realpathSync(value)) : '..';
+  if (relative.startsWith('..') || path.isAbsolute(relative)) throw new Error('Фото должно лежать в папке private/media программы.');
   if (!['.jpg','.jpeg','.png','.webp'].includes(path.extname(value).toLowerCase())) throw new Error('Фото должно быть JPEG, PNG или WebP.');
   if (!stat.size || stat.size > 20 * 1024 * 1024) throw new Error('Размер фото должен быть от 1 байта до 20 МБ.');
   return value;

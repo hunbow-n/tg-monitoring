@@ -20,3 +20,6 @@ export function parseReview(text) {
  const relevant=value.relevant===true&&['buyer','research'].includes(value.intent);
  return {...value,relevant,eligible:relevant&&value.intent==='buyer'&&value.eligible===true};
 }
+// Текст первого контакта пишет модель по недоверенной переписке: отсекаем всё, чем инъекция может увести адресата —
+// ссылки и домены, t.me и @-упоминания, длинные числа (карты, телефоны).
+export const injectedContact = text => /https?:\/\/|www\.|t\.me\/|telegram\.(?:me|dog)|@[a-z0-9_]{4,}|\b[a-z0-9-]+\.[a-z]{2,}\b|\d(?:[\s-]?\d){6,}/i.test(text);
