@@ -2,10 +2,13 @@
   "name": "tg-monitoring",
   "version": "0.1.0",
   "private": true,
-  "engines": { "node": ">=20.12" },
+  "engines": {
+    "node": ">=20.12"
+  },
   "type": "module",
   "scripts": {
     "start": "node src/server.mjs",
+    "open": "node scripts/open-ui.mjs",
     "test": "node --test"
   },
   "dependencies": {
