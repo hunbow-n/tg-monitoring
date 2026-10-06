@@ -1,0 +1,78 @@
+import {createHash, randomBytes, randomUUID, timingSafeEqual} from 'node:crypto';
+import {recipientKey} from '../outbox.mjs';
+
+export const AGENT_PERMISSIONS = ['history.read', 'analysis.run', 'content.prepare', 'rules.manage', 'messages.send', 'content.publish'];
+const hash = key => createHash('sha256').update(key).digest('hex');
+const denied = () => {
+    throw Object.assign(new Error('Полномочия агента не разрешают эту операцию.'), {httpStatus: 403});
+};
+
+export function createAgents({state, persist, selection = () => [], now = Date.now}) {
+    // Revoked keys are deleted; also drop ones revoked before that rule existed.
+    state.agents = (state.agents || []).filter(a => !a.revokedAt);
+    const active = id => state.agents.find(a => a.id === id && a.expiresAt > now());
+    const publicAgent = ({keyHash, ...agent}) => agent;
+
+    function scope(input) {
+        if (typeof input.name !== 'string' || !input.name.trim() || input.name.length > 80) throw new Error('Укажите имя агента до 80 символов.');
+        if (!Array.isArray(input.permissions) || !input.permissions.length || input.permissions.some(p => !AGENT_PERMISSIONS.includes(p))) throw new Error('Укажите допустимые полномочия.');
+        if (!Array.isArray(input.groupIds) || input.groupIds.some(id => !selection().includes(id))) throw new Error('Выберите разрешённые чаты.');
+        if (!Number.isSafeInteger(input.expiresAt) || input.expiresAt <= now() || input.expiresAt > now() + 366 * 86400000) throw new Error('Срок ключа: не позднее года.');
+        const recipients = input.recipients || [];
+        if (!Array.isArray(recipients) || recipients.some(r => !recipientKey(r))) throw new Error('Некорректные адресаты.');
+        return {
+            name: input.name.trim(),
+            permissions: [...new Set(input.permissions)],
+            groupIds: [...new Set(input.groupIds)],
+            recipients: [...new Set(recipients.map(recipientKey))],
+            expiresAt: input.expiresAt
+        };
+    }
+
+    function authorize(principal, {operation, groupId, recipient} = {}) {
+        const current = principal && active(principal.id);
+        if (!current || !current.permissions.includes(operation)) denied();
+        if (groupId && (!current.groupIds.includes(groupId) || !selection().includes(groupId))) denied();
+        // Both sides normalized: also covers allow-lists stored before recipientKey existed.
+        if (recipient && !current.recipients.map(recipientKey).includes(recipientKey(recipient))) denied();
+        return current;
+    }
+
+    return {
+        active, authorize, list: () => state.agents.map(publicAgent),
+        authenticate(key) {
+            if (typeof key !== 'string' || !/^[a-f0-9]{64}$/.test(key)) return null;
+            const digest = hash(key);
+            return state.agents.find(a => active(a.id) && a.keyHash.length === digest.length && timingSafeEqual(Buffer.from(a.keyHash), Buffer.from(digest))) || null;
+        },
+        issue(input) {
+            const key = randomBytes(32).toString('hex'),
+                agent = {id: randomUUID(), keyHash: hash(key), ...scope(input), createdAt: now()};
+            state.agents.push(agent);
+            persist();
+            return {agent: publicAgent(agent), key};
+        },
+        // Narrows or widens an active key in place; the agent keeps using the same key.
+        update(id, input) {
+            const agent = state.agents.find(a => a.id === id);
+            if (!agent) throw new Error('Агент не найден или ключ отозван.');
+            Object.assign(agent, scope(input), {updatedAt: now()});
+            persist();
+            return publicAgent(agent);
+        },
+        revoke(id) {
+            const i = state.agents.findIndex(a => a.id === id);
+            if (i < 0) throw new Error('Агент не найден.');
+            state.agents.splice(i, 1);
+            persist();
+        },
+        can(principal, context) {
+            try {
+                authorize(principal, context);
+                return true;
+            } catch {
+                return false;
+            }
+        },
+    };
+}

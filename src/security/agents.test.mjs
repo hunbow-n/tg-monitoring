@@ -1,0 +1,95 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+test('Agent scopes intersect owner selection; revocation and expiry stop existing principals', async () => {
+    const {createAgents} = await import('./agents.mjs');
+    let now = 1000;
+    const state = {};
+    let selected = ['1', '2'];
+    const registry = createAgents({
+        state, persist: () => {
+        }, selection: () => selected, now: () => now
+    });
+    const issued = registry.issue({name: 'Reader', permissions: ['history.read'], groupIds: ['1'], expiresAt: 5000});
+    assert.ok(!JSON.stringify(state).includes(issued.key));
+    const principal = registry.authenticate(issued.key);
+    registry.authorize(principal, {operation: 'history.read', groupId: '1'});
+    assert.throws(() => registry.authorize(principal, {operation: 'history.read', groupId: '2'}));
+    assert.throws(() => registry.authorize(principal, {operation: 'messages.send'}));
+    selected = [];
+    assert.throws(() => registry.authorize(principal, {operation: 'history.read', groupId: '1'}));
+    selected = ['1'];
+    registry.revoke(principal.id);
+    assert.ok(!registry.list().some(a => a.id === principal.id));
+    assert.equal(registry.authenticate(issued.key), null);
+    assert.throws(() => registry.authorize(principal, {operation: 'history.read', groupId: '1'}));
+    const other = registry.issue({name: 'Expired', permissions: ['content.prepare'], groupIds: [], expiresAt: 2000});
+    now = 2001;
+    assert.equal(registry.authenticate(other.key), null);
+});
+test('Read chats are not send targets unless listed as recipients', async () => {
+    const {createAgents} = await import('./agents.mjs');
+    const registry = createAgents({
+        state: {}, persist: () => {
+        }, selection: () => ['-100123', '-100456']
+    });
+    const {agent} = registry.issue({
+        name: 'Sender', permissions: ['messages.send'], groupIds: ['-100123'],
+        recipients: ['-100456'], expiresAt: Date.now() + 86400000
+    });
+    registry.authorize(agent, {operation: 'messages.send', recipient: '-100456'});
+    assert.throws(() => registry.authorize(agent, {operation: 'messages.send', recipient: '-100123'}));
+});
+test('Recipient allow-list uses the same normalization as the outbox', async () => {
+    const {createAgents} = await import('./agents.mjs');
+    const state = {};
+    const registry = createAgents({
+        state, persist: () => {
+        }
+    });
+    const {agent} = registry.issue({
+        name: 'Sender', permissions: ['messages.send'], groupIds: [],
+        recipients: ['https://t.me/Foo'], expiresAt: Date.now() + 86400000
+    });
+    assert.deepEqual(agent.recipients, ['foo']);
+    for (const recipient of ['foo', '@foo ', 't.me/FOO']) registry.authorize(agent, {operation: 'messages.send', recipient});
+    assert.throws(() => registry.authorize(agent, {operation: 'messages.send', recipient: 'bar'}));
+    // Allow-lists stored before normalization still match.
+    state.agents[0].recipients = ['https://t.me/foo'];
+    registry.authorize(agent, {operation: 'messages.send', recipient: 'foo'});
+});
+test('Editing a key changes its scope immediately and keeps the same key', async () => {
+    const {createAgents} = await import('./agents.mjs');
+    const registry = createAgents({
+        state: {}, persist: () => {
+        }, selection: () => ['1', '2']
+    });
+    const expiresAt = Date.now() + 86400000;
+    const {agent, key} = registry.issue({name: 'Editor', permissions: ['history.read'], groupIds: ['1'], expiresAt});
+    assert.throws(() => registry.authorize(agent, {operation: 'history.read', groupId: '2'}));
+    const updated = registry.update(agent.id, {name: 'Editor 2', permissions: ['history.read', 'messages.send'], groupIds: ['2'], recipients: ['@Boss'], expiresAt});
+    assert.equal(updated.name, 'Editor 2');
+    assert.ok(!('keyHash' in updated));
+    assert.equal(registry.authenticate(key).id, agent.id);
+    registry.authorize(agent, {operation: 'history.read', groupId: '2'});
+    registry.authorize(agent, {operation: 'messages.send', recipient: 'boss'});
+    assert.throws(() => registry.authorize(agent, {operation: 'history.read', groupId: '1'}));
+    // Invalid input leaves the previous scope untouched.
+    assert.throws(() => registry.update(agent.id, {name: 'X', permissions: ['root'], groupIds: [], expiresAt}));
+    registry.authorize(agent, {operation: 'messages.send', recipient: 'boss'});
+    registry.revoke(agent.id);
+    assert.throws(() => registry.update(agent.id, {name: 'Again', permissions: ['history.read'], groupIds: [], expiresAt}), /отозван/);
+});
+test('An assigned post without versions is visible to its agent without a manual grant', async () => {
+    const {authorizePost} = await import('./agent-routes.mjs');
+    const {createPolicy} = await import('./policy.mjs');
+    const policy = createPolicy({
+        state: {}, persist: () => {
+        }
+    });
+    const agents = {authorize: () => {
+        }};
+    authorizePost({id: 'a'}, {agentId: 'a', versions: []}, {agents, policy});
+    assert.throws(() => authorizePost({id: 'b'}, {agentId: 'a', versions: []}, {agents, policy}));
+    assert.throws(() => authorizePost({id: 'a'}, {agentId: 'a', versions: [{provenance: {groupIds: [], unknown: false}}]}, {agents, policy}), /не разрешил/);
+});

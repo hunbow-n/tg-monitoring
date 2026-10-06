@@ -31,3 +31,7 @@ test-results/
 *.swp
 *.swo
 *~
+
+# Native build artifacts
+native/macos/.build/
+build/
