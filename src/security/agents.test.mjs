@@ -93,3 +93,17 @@ test('An assigned post without versions is visible to its agent without a manual
     assert.throws(() => authorizePost({id: 'b'}, {agentId: 'a', versions: []}, {agents, policy}));
     assert.throws(() => authorizePost({id: 'a'}, {agentId: 'a', versions: [{provenance: {groupIds: [], unknown: false}}]}, {agents, policy}), /не разрешил/);
 });
+
+test('Удаление в корзину требует чат-корзину из выбранных владельцем', async () => {
+    const {createAgents} = await import('./agents.mjs');
+    const registry = createAgents({
+        state: {}, persist: () => {
+        }, selection: () => ['-100123', '-100999']
+    });
+    const base = {name: 'Cleaner', permissions: ['messages.trash'], groupIds: [], recipients: ['me'], expiresAt: Date.now() + 86400000};
+    assert.throws(() => registry.issue(base), /чат-корзину/);
+    assert.throws(() => registry.issue({...base, trashChatId: '-100555'}), /выбранных/);
+    const {agent} = registry.issue({...base, trashChatId: '-100999'});
+    assert.equal(agent.trashChatId, '-100999');
+    assert.equal(registry.issue({...base, permissions: ['messages.send']}).agent.trashChatId, null);
+});

@@ -1,3 +1,6 @@
+import {reactionsOf} from './reactions.mjs';
+import {formattingOf, toMarkdown} from './markdown.mjs';
+
 export function topicIdOf(message, forum) {
     if (!forum) return null;
     if (message.action?.className === 'MessageActionTopicCreate') return message.id;
@@ -84,12 +87,17 @@ export function messageRecord(message, group, topics = new Map()) {
         groupTitle: group.title,
         date: message.date,
         text: message.message || '',
+        // Только у сообщений с форматированием; null — без потерь в Markdown не выражается.
+        ...(formattingOf(message.entities).length ? {markdown: toMarkdown(message.message || '', message.entities)} : {}),
         senderId: message.senderId?.toString() || null,
         senderName: senderNameOf(message),
         senderUsername: message.sender?.username || null,
         topicId,
         topicTitle: topicId === null ? null : topics.get(topicId) || (topicId === 1 ? 'Общая' : `Топик ${topicId}`),
         replyToMessageId: message.replyTo?.replyToMsgId || null,
+        // Пересланные Telegram править не даёт.
+        forwarded: !!message.fwdFrom,
+        reactions: reactionsOf(message.reactions),
         link: channelId ? `https://t.me/c/${channelId}/${inTopic ? topicId + '/' : ''}${message.id}` : null,
         hasMedia: !!message.media,
         media: mediaInfo(message.media),

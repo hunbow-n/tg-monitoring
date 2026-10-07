@@ -1,13 +1,18 @@
 import express from 'express';
 import {injectedContact, parseReview, REVIEW_SCHEMA, reviewMessages} from './review.mjs';
-import {actionCandidates, conflicts, createOutbox, validateSend} from './outbox.mjs';
+import {actionCandidates, conflicts, createOutbox, recipientKey, validateSend, validateText} from './outbox.mjs';
 import {getPeerId} from 'telegram/Utils.js';
 import {clientOptions} from './telegram/options.mjs';
 import {Api, TelegramClient} from 'telegram';
 import {StringSession} from 'telegram/sessions/index.js';
 import QRCode from 'qrcode';
 import {historyParams, mediaThumb, messageRecord, pageParams, topicIdOf} from './telegram/data.mjs';
+import {formattingOf, toMarkdown} from './telegram/markdown.mjs';
+import {reactionInput, reactionsOf} from './telegram/reactions.mjs';
 import {dialogFolders, readableDialogs} from './telegram/folders.mjs';
+import {peerLink, resolvePeer} from './telegram/resolve.mjs';
+import {topicCreate, topicEdit, topicId, topicMove} from './telegram/topics.mjs';
+import {generateRandomBigInt} from 'telegram/Helpers.js';
 import {adHocJob, enqueueRule, trimJobs, validateRule} from './jobs.mjs';
 import {chat, listModels, mergeLlm, publicLlm, validateLlm} from './llm.mjs';
 import {
@@ -20,7 +25,7 @@ import {
 } from './analysis.mjs';
 import {agentHelp} from './agent-help.mjs';
 import {logError, logEvent} from './log.mjs';
-import {sendOutgoing} from './telegram/send.mjs';
+import {editOutgoing, replaceInMessage, sendOutgoing} from './telegram/send.mjs';
 import {createContent} from './content.mjs';
 import {createContentMedia} from './content-media.mjs';
 import {createContentWorker} from './content-worker.mjs';
@@ -547,6 +552,35 @@ app.get('/api/groups', route(async (req, res) => {
     await loadGroups();
     res.json({groups: [...dialogs].map(([id, d]) => publicGroup(id, d)), folders: telegramFolders});
 }));
+// Сервисный поиск chatId: по строке на вход, ошибка одной строки не мешает остальным.
+async function resolveInputs(raw, extra, options) {
+    const inputs = [raw].flat().filter(v => typeof v === 'string').map(s => s.trim()).filter(Boolean);
+    if (!inputs.length || inputs.length > 20) throw new Error('Укажите от 1 до 20 строк.');
+    if (status.phase !== 'connected') throw Object.assign(new Error('ACCOUNT_NOT_CONNECTED'), {httpStatus: 401});
+    await ensureLive();
+    let dialogsLoaded = false;
+    const results = [];
+    for (const input of inputs) {
+        if (Date.now() < cooldown) {
+            results.push({input, error: describe(new Error('FLOOD_WAIT_ACTIVE'))});
+            continue;
+        }
+        try {
+            const peer = await resolvePeer(client, input, async () => {
+                if (!dialogsLoaded) await loadGroups();
+                dialogsLoaded = true;
+            }, options);
+            results.push({input, ...peer, link: peerLink(peer, dialogs.get(peer.chatId)?.message?.id), ...extra(peer)});
+        } catch (e) {
+            results.push({input, error: describe(e)});
+        }
+    }
+    return results;
+}
+
+app.post('/api/resolve', route(async (req, res) => res.json({
+    results: await resolveInputs(req.body.inputs, peer => ({inDialogs: dialogs.has(peer.chatId), monitored: selection.includes(peer.chatId)}))
+})));
 app.post('/api/selection', route(async (req, res) => {
     if (!Array.isArray(req.body.ids) || req.body.ids.some(id => !dialogs.has(id))) return res.status(400).json({error: 'Выберите группы из загруженного списка.'});
     selection = [...new Set(req.body.ids)];
@@ -591,10 +625,10 @@ async function loadGroups() {
     folderMemberships = folderData.memberships;
 }
 
-async function allowedGroup(id) {
+async function allowedGroup(id, operation = 'history.read') {
     const principal = requestContext.getStore();
     if (principal) {
-        agents.authorize(principal, {operation: 'history.read', groupId: id});
+        agents.authorize(principal, {operation, groupId: id});
         policy.check({provenance: {groupIds: [id], unknown: false}, recipient: principal.id, kind: 'agent'});
     }
     if (!selection.includes(id)) throw Object.assign(new Error('GROUP_NOT_ALLOWED'), {httpStatus: 403});
@@ -965,6 +999,231 @@ for (const prefix of ['/api', '/v1']) {
         audit({type: 'message.cancelled', actorId: actorOf(req), recipientId: record.recipient, result: record.id});
         res.json(record);
     }));
+    // Сообщение по chatId + messageId в чате, который разрешён ключу как адресат (Избранное — me).
+    // validate — проверки входа, которые нужно пройти до обращения к Telegram.
+    // Адресат для проверки по ключу: Избранное по своему ID — это me.
+    const chatRecipient = input => {
+        const chatId = recipientKey(String(input.chatId ?? ''));
+        return chatId === senderAccountId ? 'me' : chatId;
+    };
+
+    async function chatPeer(req, input, operation = 'messages.send') {
+        const chatId = recipientKey(String(input.chatId ?? ''));
+        if (!chatId) throw new Error('Укажите chatId (me, @username или ID).');
+        // Права проверяем до обращения к Telegram: по ним видно, существует ли адресат.
+        if (req.principal) agents.authorize(req.principal, {operation, recipient: chatRecipient(input)});
+        if (status.phase !== 'connected' || !senderAccountId) throw new Error('ACCOUNT_NOT_CONNECTED');
+        if (Date.now() < cooldown) throw new Error('FLOOD_WAIT_ACTIVE');
+        await ensureLive();
+        const entity = chatId === 'me' || chatId === senderAccountId ? await client.getMe() : await client.getEntity(chatId);
+        const peerId = getPeerId(entity).toString();
+        if (entity.className !== 'User' && !selection.includes(peerId)) throw new Error('GROUP_NOT_ALLOWED');
+        return {entity, peerId};
+    }
+
+    async function chatMessage(req, input, validate = () => {
+    }) {
+        const messageId = Number(input.messageId);
+        if (!input.chatId || !Number.isSafeInteger(messageId) || messageId < 1) throw new Error('Укажите chatId (me, @username или ID) и messageId.');
+        validate();
+        const {entity, peerId} = await chatPeer(req, input);
+        const [message] = await client.getMessages(entity, {ids: [messageId]});
+        if (message?.className !== 'Message') throw new Error('Сообщение не найдено.');
+        return {entity, peerId, messageId, message};
+    }
+
+    // Правка любого своего сообщения, в том числе старых записей в Избранном.
+    // Вход правки: ровно одно из text (весь текст) или replace (точечные замены); optional — можно ни одного.
+    function editInput(body, optional = false) {
+        const replace = body.replace;
+        if (replace !== undefined && body.text !== undefined) throw new Error('Передайте либо text (весь новый текст), либо replace (точечные замены).');
+        if (replace === undefined && body.text === undefined) {
+            if (optional) return null;
+            throw new Error('Передайте либо text (весь новый текст), либо replace (точечные замены).');
+        }
+        const edit = replace !== undefined ? {replace} : {text: validateText(body.text), format: body.format};
+        if (edit.format != null && edit.format !== 'markdown') throw new Error('Неизвестный формат текста.');
+        return edit;
+    }
+
+    // Готовит правку для editOutgoing по оригиналу, не теряя его оформление.
+    async function editFor(original, edit) {
+        if (edit.replace) {
+            const result = replaceInMessage(original.message || '', original.entities, edit.replace);
+            // Упоминание по ID Telegram принимает только в input-виде.
+            result.entities = await Promise.all(result.entities.map(async e => e.className === 'MessageEntityMentionName' ? new Api.InputMessageEntityMentionName({
+                offset: e.offset,
+                length: e.length,
+                userId: await client.getInputEntity(e.userId)
+            }) : e));
+            return {...result, linkPreview: original.media?.className === 'MessageMediaWebPage'};
+        }
+        if (formattingOf(original.entities).length) {
+            // Форматирование оригинала не должно пропасть молча.
+            if (toMarkdown(original.message || '', original.entities) === null) throw new Error('Оформление сообщения (кастомные эмодзи, упоминания по ID и т.п.) не выражается Markdown: правьте через replace.');
+            if (edit.format !== 'markdown') throw new Error('У сообщения есть оформление: передайте text на основе поля markdown из истории и format=markdown или правьте через replace.');
+        }
+        return {...edit, linkPreview: original.media?.className === 'MessageMediaWebPage'};
+    }
+
+    // В Избранном Telegram отдаёт собственные заметки с out=false.
+    const ownMessage = (message, peerId) => message.out || peerId === senderAccountId;
+
+    // Правка любого своего сообщения, в том числе старых записей в Избранном.
+    app.post(prefix + '/messages/edit', route(async (req, res) => {
+        let edit;
+        const {entity, peerId, messageId, message: original} = await chatMessage(req, req.body, () => edit = editInput(req.body));
+        if (!ownMessage(original, peerId)) throw new Error('Править можно только свои сообщения.');
+        if (original.fwdFrom) throw new Error('Пересланные сообщения Telegram не правит: используйте /v1/messages/copy.');
+        await editOutgoing(client, entity, messageId, await editFor(original, edit));
+        audit({type: 'message.edited', actorId: actorOf(req), recipientId: peerId, result: (edit.replace ? 'replace-' : 'text-') + messageId});
+        res.json({ok: true, chatId: peerId, messageId});
+    }));
+    const messageIdsOf = ids => {
+        if (!Array.isArray(ids) || !ids.length || ids.length > 100 || ids.some(id => !Number.isSafeInteger(id) || id < 1)) throw new Error('messageIds: от 1 до 100 ID сообщений.');
+        return [...new Set(ids)].sort((a, b) => a - b);
+    };
+
+    // Свои сообщения среди запрошенных (в Избранном — любые), по возрастанию ID.
+    async function ownMessages(entity, peerId, ids) {
+        const found = (await client.getMessages(entity, {ids})).filter(m => m?.className === 'Message');
+        const own = found.filter(m => m.out || peerId === senderAccountId);
+        return {
+            own,
+            notFound: ids.filter(id => !found.some(m => m.id === id)),
+            notOwn: found.filter(m => !own.includes(m)).map(m => m.id)
+        };
+    }
+
+    // Удаление своих сообщений по ID; в Избранном — любых. Необратимо.
+    app.post(prefix + '/messages/delete', route(async (req, res) => {
+        const ids = messageIdsOf(req.body.messageIds);
+        if (req.body.revoke !== undefined && typeof req.body.revoke !== 'boolean') throw new Error('revoke: true или false.');
+        const {entity, peerId} = await chatPeer(req, req.body, 'messages.delete');
+        const {own, notFound, notOwn} = await ownMessages(entity, peerId, ids), deleted = own.map(m => m.id);
+        if (deleted.length) {
+            await client.deleteMessages(entity, deleted, {revoke: req.body.revoke !== false});
+            audit({type: 'messages.deleted', actorId: actorOf(req), recipientId: peerId, result: deleted.length + '-by-id'});
+        }
+        res.json({chatId: peerId, deleted, notFound, notOwn});
+    }));
+
+    // Чат-корзина из ключа (у владельца — из запроса); проверяется до каких-либо действий.
+    async function trashOf(req, peerId) {
+        const trashId = req.principal ? agents.active(req.principal.id)?.trashChatId : req.body.trashChatId;
+        if (!trashId) throw new Error('Чат-корзина не задана: владелец выбирает её в настройках ключа.');
+        if (!selection.includes(trashId)) throw Object.assign(new Error('Чат-корзина больше не выбран владельцем.'), {httpStatus: 403});
+        if (trashId === peerId) throw new Error('Это и есть чат-корзина: удаляйте из неё через /v1/messages/delete.');
+        if (!dialogs.has(trashId)) await loadGroups();
+        const trash = dialogs.get(trashId);
+        if (!trash) throw new Error('GROUP_NOT_FOUND_IN_LOADED_DIALOGS');
+        return {trashId, trash};
+    }
+
+    // Пересылает сообщения в корзину и удаляет оригиналы, копии которых там появились.
+    async function moveToTrash(req, {entity, peerId}, {trashId, trash}, own, source) {
+        let sourceMessageId = null;
+        if (source) {
+            const chatTitle = peerId === senderAccountId ? 'Избранное' : entity.title || [entity.firstName, entity.lastName].filter(Boolean).join(' ') || entity.username || peerId;
+            const who = req.principal ? 'агент ' + req.principal.name : 'владелец';
+            const link = entity.className === 'Channel' ? ` · https://t.me/c/${entity.id}/${own[0].id}` : '';
+            sourceMessageId = (await client.sendMessage(trash.inputEntity, {
+                message: `🗑 Удалено из «${chatTitle}» (${peerId}) · ${own.length} сообщ. · ID ${own.map(m => m.id).join(', ')} · ${new Date().toLocaleString('ru-RU')} · ${who}${link}`,
+                parseMode: false,
+                linkPreview: false,
+                silent: true
+            })).id;
+        }
+        const sent = (await client.forwardMessages(trash.inputEntity, {messages: own.map(m => m.id), fromPeer: entity, silent: true})).flat();
+        const moved = own.map((m, i) => ({from: m.id, to: sent[i]?.id ?? null}));
+        const done = moved.filter(m => m.to).map(m => m.from);
+        if (done.length) await client.deleteMessages(entity, done, {revoke: true});
+        audit({type: 'messages.trashed', actorId: actorOf(req), recipientId: peerId, result: done.length + '-to-' + trashId});
+        return {sourceMessageId, moved};
+    }
+
+    const sourceFlag = body => {
+        if (body.source !== undefined && typeof body.source !== 'boolean') throw new Error('source: true или false.');
+        return body.source === true;
+    };
+
+    // Удаление с возвратом: пересылаем в чат-корзину из ключа, оригиналы удаляем только переслав.
+    app.post(prefix + '/messages/trash', route(async (req, res) => {
+        const ids = messageIdsOf(req.body.messageIds), source = sourceFlag(req.body);
+        const chat = await chatPeer(req, req.body, 'messages.trash'), target = await trashOf(req, chat.peerId);
+        const {own, notFound, notOwn} = await ownMessages(chat.entity, chat.peerId, ids);
+        const {sourceMessageId = null, moved = []} = own.length ? await moveToTrash(req, chat, target, own, source) : {};
+        res.json({chatId: chat.peerId, trashChatId: target.trashId, sourceMessageId, moved, notMoved: moved.filter(m => !m.to).map(m => m.from), notFound, notOwn});
+    }));
+
+    // Копия своего сообщения без пометки «переслано» (с правкой текста или без) — так «правятся» пересланные.
+    // Оригинал остаётся (original: keep) или уходит в чат-корзину (original: trash).
+    app.post(prefix + '/messages/copy', route(async (req, res) => {
+        let edit, source;
+        const mode = req.body.original ?? 'keep';
+        const {entity, peerId, messageId, message: original} = await chatMessage(req, req.body, () => {
+            edit = editInput(req.body, true);
+            source = sourceFlag(req.body);
+            if (!['keep', 'trash'].includes(mode)) throw new Error('original: keep (оставить) или trash (в корзину).');
+            // Права на корзину — до того, как что-то будет отправлено.
+            if (mode === 'trash' && req.principal) agents.authorize(req.principal, {operation: 'messages.trash', recipient: chatRecipient(req.body)});
+        });
+        if (!ownMessage(original, peerId)) throw new Error('Копировать можно только свои сообщения.');
+        const target = mode === 'trash' ? await trashOf(req, peerId) : null;
+        const prepared = edit && await editFor(original, edit);
+        const topic = topicIdOf(original, !!entity.forum);
+        // dropAuthor: Telegram сам переносит любое вложение и оформление, но без «Переслано от».
+        const [copy] = (await client.forwardMessages(entity, {
+            messages: [messageId], fromPeer: entity, dropAuthor: true, silent: true, ...(topic > 1 ? {topMsgId: topic} : {})
+        })).flat();
+        if (!copy?.id) throw new Error('Telegram не создал копию: оригинал не тронут.');
+        if (prepared) {
+            try {
+                await editOutgoing(client, entity, copy.id, prepared);
+            } catch (e) {
+                // MESSAGE_NOT_MODIFIED — не сбой: копия уже такая, как нужно.
+                // Иначе неисправленная копия не нужна: убираем её, оригинал на месте.
+                if (e.errorMessage !== 'MESSAGE_NOT_MODIFIED') {
+                    await client.deleteMessages(entity, [copy.id], {revoke: true}).catch(err => logError('copy cleanup ' + copy.id, err));
+                    throw e;
+                }
+            }
+        }
+        audit({type: 'message.copied', actorId: actorOf(req), recipientId: peerId, result: messageId + '-to-' + copy.id});
+        let result = {action: 'kept'};
+        if (target) {
+            try {
+                const {sourceMessageId, moved} = await moveToTrash(req, {entity, peerId}, target, [original], source);
+                result = moved[0].to ? {action: 'trashed', trashChatId: target.trashId, trashMessageId: moved[0].to, sourceMessageId} : {action: 'kept', error: 'Оригинал не переслался в корзину и не удалён.'};
+            } catch (e) {
+                logError('copy trash ' + messageId, e);
+                result = {action: 'kept', error: 'Копия создана, но оригинал не удалось унести в корзину: ' + describe(e)};
+            }
+        }
+        res.json({chatId: peerId, messageId, copyId: copy.id, original: result});
+    }));
+    app.post(prefix + '/messages/react', route(async (req, res) => {
+        let reaction;
+        const {entity, peerId, messageId} = await chatMessage(req, req.body, () => {
+            reaction = reactionInput(req.body.reactions);
+            if (req.body.big !== undefined && typeof req.body.big !== 'boolean') throw new Error('big: true или false.');
+        });
+        await client.invoke(new Api.messages.SendReaction({
+            peer: await client.getInputEntity(entity),
+            msgId: messageId,
+            reaction,
+            big: req.body.big === true,
+            addToRecent: true
+        }));
+        audit({type: 'message.reacted', actorId: actorOf(req), recipientId: peerId, result: (reaction.length ? 'set-' : 'cleared-') + messageId});
+        // Перечитываем, чтобы вернуть то, что Telegram действительно сохранил.
+        const [after] = await client.getMessages(entity, {ids: [messageId]});
+        res.json({chatId: peerId, messageId, reactions: reactionsOf(after?.reactions)});
+    }));
+    app.get(prefix + '/messages/reactions', route(async (req, res) => {
+        const {peerId, messageId, message} = await chatMessage(req, req.query);
+        res.json({chatId: peerId, messageId, reactions: reactionsOf(message.reactions)});
+    }));
     app.post(prefix + '/messages/send', route(async (req, res) => {
         const item = await enqueueOutgoing(req.body);
         res.status(202).json(item);
@@ -1259,7 +1518,68 @@ app.get('/v1/groups', route(async (req, res) => {
         }))
     });
 }));
+// Агенту: можно ли этим ключом читать найденный чат и писать в него.
+app.get('/v1/resolve', route(async (req, res) => res.json({
+    results: await resolveInputs(req.query.q, peer => ({
+        canRead: agents.can(req.principal, {operation: 'history.read', groupId: peer.chatId}),
+        canSend: [peer.chatId === senderAccountId ? 'me' : peer.chatId, peer.username].some(recipient => recipient && agents.can(req.principal, {operation: 'messages.send', recipient}))
+    }), {phone: false})
+})));
 app.get('/v1/groups/:id/topics', route(async (req, res) => res.json(await getTopics(req.params.id, req.query))));
+// Управление топиками. Права администратора в группе проверяет сам Telegram.
+async function forumGroup(id) {
+    const group = await allowedGroup(id, 'topics.manage');
+    if (!group.entity?.forum) throw new Error('GROUP_HAS_NO_TOPICS');
+    return group;
+}
+
+const topicsChanged = req => audit({type: 'topics.changed', actorId: req.principal.id, recipientId: req.params.id, result: 'ok'});
+app.post('/v1/groups/:id/topics', route(async (req, res) => {
+    const input = topicCreate(req.body), group = await forumGroup(req.params.id);
+    const updates = await client.invoke(new Api.messages.CreateForumTopic({
+        peer: group.inputEntity,
+        title: input.title,
+        randomId: generateRandomBigInt()
+    }));
+    // ID топика — это ID служебного сообщения о его создании.
+    const id = updates.updates?.find(u => u.message?.action?.className === 'MessageActionTopicCreate')?.message.id;
+    if (!id) throw new Error('TELEGRAM_RESPONSE_WITHOUT_TOPIC_ID');
+    namesOf(req.params.id).set(id, input.title);
+    topicsChanged(req);
+    res.json({topic: {id, title: input.title}});
+}));
+app.post('/v1/groups/:id/topics/:topicId', route(async (req, res) => {
+    const id = topicId(req.params.topicId), {pinned, ...edit} = topicEdit(req.body),
+        group = await forumGroup(req.params.id);
+    if (Object.keys(edit).length) await client.invoke(new Api.messages.EditForumTopic({peer: group.inputEntity, topicId: id, ...edit}));
+    if (pinned !== undefined) await client.invoke(new Api.messages.UpdatePinnedForumTopic({peer: group.inputEntity, topicId: id, pinned}));
+    if (edit.title) namesOf(req.params.id).set(id, edit.title);
+    topicsChanged(req);
+    res.json({ok: true});
+}));
+// В Telegram нет переноса между топиками: пересылаем в целевой топик с сохранением автора,
+// оригиналы удаляем, только если переслались все.
+app.post('/v1/groups/:id/topics/:topicId/move', route(async (req, res) => {
+    const target = topicId(req.params.topicId), {messageIds, deleteOriginals} = topicMove(req.body),
+        group = await forumGroup(req.params.id);
+    const found = (await client.getMessages(group.inputEntity, {ids: messageIds}))
+        .filter(m => m?.className === 'Message' && topicIdOf(m, true) !== target).map(m => m.id);
+    if (!found.length) throw new Error('Нет сообщений для переноса: не найдены, служебные или уже в этом топике.');
+    const sent = (await client.forwardMessages(group.inputEntity, {
+        messages: found,
+        fromPeer: group.inputEntity,
+        silent: true,
+        ...(target > 1 ? {topMsgId: target} : {})
+    })).flat();
+    const moved = found.map((from, i) => ({from, to: sent[i]?.id ?? null}));
+    const deleted = deleteOriginals && moved.every(m => m.to);
+    if (deleted) {
+        await client.deleteMessages(group.inputEntity, found, {revoke: true});
+        audit({type: 'messages.deleted', actorId: req.principal.id, recipientId: req.params.id, result: found.length + '-moved'});
+    }
+    topicsChanged(req);
+    res.json({moved, skipped: messageIds.filter(id => !found.includes(id)), deleted});
+}));
 app.get('/v1/groups/:id/messages', route(async (req, res) => res.json(await getMessages(req.params.id, req.query))));
 app.get('/v1/groups/:id/history', route(async (req, res) => {
     const p = historyParams(req.query);

@@ -87,6 +87,46 @@ test('Локальный API закрывает секреты и не начи�
             })
         })).json();
         assert.equal((await fetch(base + '/v1/groups/1/history', {headers: {Authorization: 'Bearer ' + key}})).status, 403);
+        // Поиск chatId — отдельное полномочие: без него перебирать username нельзя.
+        assert.equal((await fetch(base + '/v1/resolve?q=durov', {headers: {Authorization: 'Bearer ' + key}})).status, 403);
+        // У ключа нет messages.delete: удаление запрещено даже в разрешённом адресате.
+        assert.equal((await fetch(base + '/v1/messages/delete', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + key},
+            body: JSON.stringify({chatId: 'me', messageIds: [1]})
+        })).status, 403);
+        // Копия с уносом оригинала требует «Удалять в корзину», даже если отправлять в чат можно.
+        assert.equal((await fetch(base + '/v1/messages/copy', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + key},
+            body: JSON.stringify({chatId: 'me', messageId: 1, original: 'trash'})
+        })).status, 403);
+        assert.equal((await fetch(base + '/v1/messages/copy', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + key},
+            body: JSON.stringify({chatId: '@stranger', messageId: 1})
+        })).status, 403);
+        assert.equal((await fetch(base + '/v1/messages/trash', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + key},
+            body: JSON.stringify({chatId: 'me', messageIds: [1]})
+        })).status, 403);
+        assert.equal((await fetch(base + '/v1/messages/react', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + key},
+            body: JSON.stringify({chatId: '@stranger', messageId: 1, reactions: ['👍']})
+        })).status, 403);
+        assert.equal((await fetch(base + '/v1/messages/reactions?chatId=stranger&messageId=1', {headers: {Authorization: 'Bearer ' + key}})).status, 403);
+        assert.equal((await fetch(base + '/v1/messages/edit', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + key},
+            body: JSON.stringify({chatId: '@stranger', messageId: 1, text: 'Чужой чат'})
+        })).status, 403);
+        assert.equal((await fetch(base + '/v1/groups/1/topics', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + key},
+            body: JSON.stringify({title: 'Без полномочия'})
+        })).status, 403);
         assert.equal((await fetch(base + '/v1/jobs', {headers: {Authorization: 'Bearer ' + key}})).status, 200);
         assert.equal((await fetch(base + '/v1/rules', {headers: {Authorization: 'Bearer ' + key}})).status, 200);
         assert.equal((await fetch(base + '/v1/outbox', {headers: {Authorization: 'Bearer ' + key}})).status, 200);

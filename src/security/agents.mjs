@@ -1,7 +1,7 @@
 import {createHash, randomBytes, randomUUID, timingSafeEqual} from 'node:crypto';
 import {recipientKey} from '../outbox.mjs';
 
-export const AGENT_PERMISSIONS = ['history.read', 'analysis.run', 'content.prepare', 'rules.manage', 'messages.send', 'content.publish'];
+export const AGENT_PERMISSIONS = ['history.read', 'analysis.run', 'content.prepare', 'rules.manage', 'messages.send', 'content.publish', 'topics.manage', 'messages.delete', 'messages.trash', 'peers.resolve'];
 const hash = key => createHash('sha256').update(key).digest('hex');
 const denied = () => {
     throw Object.assign(new Error('Полномочия агента не разрешают эту операцию.'), {httpStatus: 403});
@@ -20,7 +20,12 @@ export function createAgents({state, persist, selection = () => [], now = Date.n
         if (!Number.isSafeInteger(input.expiresAt) || input.expiresAt <= now() || input.expiresAt > now() + 366 * 86400000) throw new Error('Срок ключа: не позднее года.');
         const recipients = input.recipients || [];
         if (!Array.isArray(recipients) || recipients.some(r => !recipientKey(r))) throw new Error('Некорректные адресаты.');
+        // Корзина задаётся владельцем в ключе: агент не выбирает, куда уносить удалённое.
+        const trashChatId = input.trashChatId || null;
+        if (trashChatId !== null && !selection().includes(trashChatId)) throw new Error('Чат-корзина должен быть среди выбранных чатов.');
+        if (input.permissions.includes('messages.trash') && !trashChatId) throw new Error('Для «Удалять в корзину» выберите чат-корзину.');
         return {
+            trashChatId,
             name: input.name.trim(),
             permissions: [...new Set(input.permissions)],
             groupIds: [...new Set(input.groupIds)],
