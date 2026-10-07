@@ -33,7 +33,7 @@ export function validateAction(input = {}, previous, now = Date.now()) {
     return {...action, enabledAt: unchanged ? previous.enabledAt : now};
 }
 
-function validateText(text) {
+export function validateText(text) {
     if (typeof text !== 'string' || !text.trim() || text.length > 4096) throw new Error('Текст: от 1 до 4096 символов.');
     return text.trim();
 }
@@ -93,7 +93,8 @@ export const conflicts = (existing, value, input) =>
 
 export function createOutbox({
                                  records, persist, resolve, deliver, canSend = async () => {
-    }, now = Date.now, mediaValidator
+    }, now = Date.now, mediaValidator, log = () => {
+    }
                              }) {
     // A process may die after Telegram accepted the send but before local persistence.
     for (const r of records) if (r.status === 'sending') {
@@ -156,6 +157,7 @@ export function createOutbox({
                 record.completedAt = now();
                 persist();
                 if (e.seconds) nextSendAt = Math.max(nextSendAt, now() + Number(e.seconds) * 1000);
+                log('outbox ' + record.id + ' ' + record.status, e);
             }
         } catch (e) {
             if (record.status === 'pending') {
@@ -163,6 +165,7 @@ export function createOutbox({
                 record.error = String(e.message).slice(0, 300);
                 record.completedAt = now();
                 persist();
+                log('outbox ' + record.id + ' failed', e);
             }
         } finally {
             working = false;

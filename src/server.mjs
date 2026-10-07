@@ -19,6 +19,7 @@ import {
   parseFindings
 } from './analysis.mjs';
 import {agentHelp} from './agent-help.mjs';
+import {logError, logEvent} from './log.mjs';
 import {sendOutgoing} from './telegram/send.mjs';
 import {createContent} from './content.mjs';
 import {createContentMedia} from './content-media.mjs';
@@ -85,7 +86,14 @@ if (protectedMode) host.watch(process.stdin, {
 const read = (name, fallback) => store.read(name, fallback);
 const save = (name, value) => store.write(name, value);
 const auditState = read('audit.json', []);
-const audit = createAudit({state: auditState, persist: () => save('audit.json', auditState)});
+const recordAudit = createAudit({state: auditState, persist: () => save('audit.json', auditState)});
+const audit = input => {
+    const record = recordAudit(input);
+    logEvent(record);
+    return record;
+};
+// Кто инициировал: агент по ключу или владелец через интерфейс.
+const actorOf = req => req.principal?.id || 'owner';
 
 // Реквизиты приложения: сначала .env, иначе то, что ввели в интерфейсе.
 function envCredentials() {
@@ -202,6 +210,7 @@ app.post('/api/auth/pair', (req, res) => {
     const paired = protectedMode ? !!hostPair && Date.now() < hostPairExpires && /^[a-f0-9]{64}$/.test(supplied) && timingSafeEqual(Buffer.from(hostPair), Buffer.from(supplied)) : consumePairing(baseDir, supplied);
     if (!paired) {
         pairingAttempts.push(Date.now());
+        audit({type: 'owner.denied', actorId: 'pairing', result: 'denied'});
         return res.sendStatus(401);
     }
     audit({type: 'owner.paired', actorId: 'owner', result: 'ok'});
@@ -213,6 +222,7 @@ app.post('/api/auth/login', (req, res) => {
     if (attemptsExceeded()) return res.status(429).json({error: 'Слишком много попыток. Подождите минуту.'});
     if (!ownerAuth.checkPassword(req.body.password)) {
         pairingAttempts.push(Date.now());
+        audit({type: 'owner.denied', actorId: 'login', result: 'denied'});
         return res.status(401).json({error: ownerAuth.hasPassword() ? 'Неверный пароль.' : 'Пароль ещё не задан.'});
     }
     audit({type: 'owner.login', actorId: 'owner', result: 'ok'});
@@ -237,6 +247,7 @@ app.post('/api/auth/password', (req, res) => {
         if (attemptsExceeded()) return res.status(429).json({error: 'Слишком много попыток. Подождите минуту.'});
         if (!ownerAuth.checkPassword(req.body.current)) {
             pairingAttempts.push(Date.now());
+            audit({type: 'owner.denied', actorId: 'password-change', result: 'denied'});
             return res.status(403).json({error: 'Неверный текущий пароль.'});
         }
     }
@@ -280,15 +291,23 @@ app.use((req, res, next) => {
         });
         requestContext.run(req.principal, next);
     } catch (e) {
+        logError(`agent ${req.principal.id} denied ${req.method} ${req.path}:`, e.message);
+        audit({type: 'agent.denied', actorId: req.principal.id, result: 'denied'});
         res.status(e.httpStatus || 403).json({error: e.message});
     }
 });
 const route = fn => async (req, res) => {
+    // Зависший запрос иначе не оставляет следов: ни ответа, ни ошибки.
+    const slow = setTimeout(() => logError('still running after 60s:', `${req.method} ${req.path}`), 60000);
     try {
         await fn(req, res);
     } catch (e) {
         const message = describe(e);
+        // Отказы по ключу/входу (401/403) — ожидаемые, остальное пишем.
+        if (![401, 403].includes(e.httpStatus)) logError(`${req.method} ${req.path} → ${e.httpStatus || 400}`, e);
         if (!res.headersSent) res.status(e.httpStatus || 400).json({error: message});
+    } finally {
+        clearTimeout(slow);
     }
 };
 installAgentRoutes({app, route, agents, state: agentState, persist: persistAgents, audit});
@@ -319,6 +338,7 @@ function describe(e) {
 }
 
 function fail(e) {
+    logError('telegram', e);
     const seconds = Number(e.seconds || 0);
     if (seconds) cooldown = Date.now() + seconds * 1000;
     status.error = seconds ? `Telegram просит подождать ${seconds} секунд. Повторные запросы приостановлены.` : (e.errorMessage === 'PASSWORD_HASH_INVALID' ? 'Неверный пароль 2FA. Повторите ввод.' : errorText(e));
@@ -341,6 +361,7 @@ async function connect() {
 
 async function authorized(user) {
     senderAccountId = user.id.toString();
+    audit({type: 'telegram.connected', actorId: 'owner', recipientId: senderAccountId, result: 'ok'});
     save('session.json', client.session.save());
     status = {
         phase: 'connected',
@@ -440,6 +461,7 @@ app.post('/api/config', route(async (req, res) => {
     }
     Object.assign(credentials, {apiId, apiHash});
     save('credentials.json', credentials);
+    audit({type: 'telegram.config', actorId: 'owner', result: 'ok'});
     status.error = '';
     res.json({ok: true});
 }));
@@ -529,6 +551,7 @@ app.post('/api/selection', route(async (req, res) => {
     if (!Array.isArray(req.body.ids) || req.body.ids.some(id => !dialogs.has(id))) return res.status(400).json({error: 'Выберите группы из загруженного списка.'});
     selection = [...new Set(req.body.ids)];
     save('selection.json', selection);
+    audit({type: 'selection.changed', actorId: 'owner', result: selection.length + '-chats'});
     res.json({ok: true});
 }));
 
@@ -633,7 +656,17 @@ async function fetchPage(id, group, {limit, before, topicId}) {
         }));
         for (const t of result.topics || []) if (t.title) names.set(t.id, t.title);
     }
-    const records = raw.filter(m => m.className === 'Message').map(m => messageRecord(m, group, names));
+    // Одно неразобранное сообщение не должно ронять всю выдачу.
+    const records = raw.filter(m => m.className === 'Message').map(m => {
+        try {
+            return messageRecord(m, group, names);
+        } catch (e) {
+            logError(`message ${id}/${m.id} (${m.media?.className || 'без медиа'}) не разобрано`, e);
+            // Object.create сохраняет геттеры gramjs (sender и т.п.), подменяя только вложение и разметку.
+            const bare = Object.create(m, {media: {value: null}, entities: {value: []}});
+            return {...messageRecord(bare, group, names), hasMedia: !!m.media, media: {kind: 'other', label: 'вложение (не разобрано)', thumb: false}};
+        }
+    });
     return {
         records: topicId === 1 ? records.filter(r => r.topicId === 1) : records,
         rawCount: raw.length,
@@ -724,12 +757,14 @@ async function sourceMessage(groupId, messageId) {
 }
 
 const modeOf = r => r.deliveryMode || r.action?.mode;
+const senderOf = r => r.originAgentId || (r.ruleId ? 'rule-' + r.ruleId : 'owner');
 
 function validateStoredPhoto(file) {
     contentMedia.verify(path.basename(file));
 }
 
 const outbox = createOutbox({
+    log: logError,
     mediaValidator: validateStoredPhoto, records: outgoing, persist: () => save('outbox.json', outgoing),
     canSend: async record => {
         validateSend(record, Date.now(), validateStoredPhoto);
@@ -787,12 +822,14 @@ const outbox = createOutbox({
             } : record;
             const sent = await sendOutgoing(client, entity, delivery);
             if (!sent?.id) throw new Error('TELEGRAM_RESPONSE_WITHOUT_MESSAGE_ID');
+            audit({type: 'message.sent', actorId: senderOf(record), recipientId: record.resolvedPeerId, result: 'ok'});
             return {
                 id: sent.id,
                 date: sent.date,
                 link: entity.className === 'Channel' ? `https://t.me/c/${entity.id}/${record.topicId > 1 ? record.topicId + '/' : ''}${sent.id}` : null
             };
         } catch (e) {
+            audit({type: 'message.sent', actorId: senderOf(record), recipientId: record.resolvedPeerId, result: 'failed'});
             if (e.seconds) fail(e);
             throw e;
         }
@@ -802,10 +839,12 @@ const outbox = createOutbox({
 async function enqueueOutgoing(input) {
     if (status.phase !== 'connected' || !senderAccountId) throw new Error('ACCOUNT_NOT_CONNECTED');
     const principal = requestContext.getStore();
-    return outbox.enqueue({
+    const record = outbox.enqueue({
         ...input,
         idempotencyKey: principal ? principal.id + ':' + input.idempotencyKey : input.idempotencyKey
     }, {accountId: senderAccountId, source: 'manual', ...(principal ? {originAgentId: principal.id} : {})});
+    audit({type: 'message.queued', actorId: principal?.id || 'owner', recipientId: record.recipient, result: record.id});
+    return record;
 }
 
 const contentState = read('content.json', {});
@@ -857,7 +896,7 @@ const content = createContent({
 });
 persistContent();
 const contentWorker = createContentWorker({
-    content, llm: () => llm, chat: secureChat, policy, agents, media: contentMedia, persist: persistContent,
+    content, llm: () => llm, chat: secureChat, policy, agents, media: contentMedia, persist: persistContent, log: logError,
     collectChat: (id, hours) => collectHistory(id, {since: Math.floor(Date.now() / 1000) - hours * 3600, max: 500})
 });
 installContentRoutes({
@@ -894,6 +933,7 @@ installContentRoutes({
             try {
                 task.generatedImageId = await contentWorker.generateImage(task, input.text);
             } catch (e) {
+                logError('content image ' + task.id, e);
                 if (task.status === 'running') {
                     task.status = 'failed';
                     task.error = String(e.message).slice(0, 500);
@@ -920,7 +960,11 @@ for (const prefix of ['/api', '/v1']) {
         if (!item) return res.sendStatus(404);
         res.json(item);
     });
-    app.post(prefix + '/outbox/:id/cancel', route(async (req, res) => res.json(outbox.cancel(req.params.id))));
+    app.post(prefix + '/outbox/:id/cancel', route(async (req, res) => {
+        const record = outbox.cancel(req.params.id);
+        audit({type: 'message.cancelled', actorId: actorOf(req), recipientId: record.recipient, result: record.id});
+        res.json(record);
+    }));
     app.post(prefix + '/messages/send', route(async (req, res) => {
         const item = await enqueueOutgoing(req.body);
         res.status(202).json(item);
@@ -1001,6 +1045,7 @@ async function performActions(job, found, context = null) {
                 provenance: {groupIds: [job.groupId], unknown: false}
             })).text);
         } catch (e) {
+            logError('review model', e);
             review = {
                 relevant: false,
                 eligible: false,
@@ -1066,6 +1111,7 @@ app.get('/api/llm', (req, res) => res.json(publicLlm(llm)));
 app.post('/api/llm', route(async (req, res) => {
     llm = validateLlm(req.body, llm);
     save('llm.json', llm);
+    audit({type: 'llm.changed', actorId: 'owner', result: 'ok'});
     res.json(publicLlm(llm));
 }));
 app.get('/api/llm/models', route(async (req, res) => {
@@ -1073,6 +1119,7 @@ app.get('/api/llm/models', route(async (req, res) => {
     try {
         res.json({models: await listModels(llm, worker)});
     } catch (e) {
+        logError('llm models ' + worker, e);
         res.status(502).json({error: worker === 'ollama' ? 'Ollama не отвечает по адресу ' + llm.ollama.baseUrl + '. Запущена ли она?' : 'Сервис не отдал список моделей: ' + String(e.message).slice(0, 120)});
     }
 }));
@@ -1090,6 +1137,7 @@ app.use('/v1/rules', (req, res, next) => {
     };
     agentState.proposals.push(proposal);
     persistAgents();
+    audit({type: 'rule.proposed', actorId: req.principal.id, recipientId: proposal.id, result: 'pending'});
     res.status(202).json(proposal);
 });
 app.post('/api/rule-proposals/:id/accept', route(async (req, res) => {
@@ -1101,6 +1149,7 @@ app.post('/api/rule-proposals/:id/accept', route(async (req, res) => {
     p.status = 'accepted';
     persistJobs();
     persistAgents();
+    audit({type: 'rule.changed', actorId: 'owner', recipientId: rule.id, result: 'accepted'});
     res.json(rule);
 }));
 app.post('/api/jobs/:id/assign', route(async (req, res) => {
@@ -1128,6 +1177,7 @@ app.post(['/api/rules', '/v1/rules'], route(async (req, res) => {
     if (rule.agentId) agents.authorize({id: rule.agentId}, {operation: 'analysis.run', groupId: rule.groupId});
     rules.push(rule);
     persistJobs();
+    audit({type: 'rule.changed', actorId: actorOf(req), recipientId: rule.id, result: 'created'});
     res.json(rule);
 }));
 app.post(['/api/rules/:id', '/v1/rules/:id'], route(async (req, res) => {
@@ -1137,6 +1187,7 @@ app.post(['/api/rules/:id', '/v1/rules/:id'], route(async (req, res) => {
     if (updated.agentId) agents.authorize({id: updated.agentId}, {operation: 'analysis.run', groupId: updated.groupId});
     rules[i] = updated;
     persistJobs();
+    audit({type: 'rule.changed', actorId: actorOf(req), recipientId: updated.id, result: 'updated'});
     res.json(rules[i]);
 }));
 app.post(['/api/rules/:id/toggle', '/v1/rules/:id/toggle'], route(async (req, res) => {
@@ -1146,6 +1197,7 @@ app.post(['/api/rules/:id/toggle', '/v1/rules/:id/toggle'], route(async (req, re
     if (rule.enabled && rule.action?.enabledAt) rule.action = {...rule.action, enabledAt: Date.now()};
     rule.nextRun = Date.now() + rule.intervalMinutes * 60000;
     persistJobs();
+    audit({type: 'rule.changed', actorId: actorOf(req), recipientId: rule.id, result: rule.enabled ? 'enabled' : 'disabled'});
     res.json(rule);
 }));
 app.post(['/api/rules/:id/run', '/v1/rules/:id/run'], route(async (req, res) => {
@@ -1159,6 +1211,7 @@ app.post(['/api/rules/:id/delete', '/v1/rules/:id/delete'], route(async (req, re
     rules = rules.filter(r => r.id !== req.params.id);
     jobs = jobs.filter(j => j.ruleId !== req.params.id || j.status !== 'pending');
     persistJobs();
+    audit({type: 'rule.changed', actorId: actorOf(req), recipientId: req.params.id, result: 'deleted'});
     res.json({ok: true});
 }));
 app.post('/api/analyze', route(async (req, res) => {
@@ -1185,9 +1238,11 @@ app.get('/api/findings', (req, res) => res.json({findings: findings.slice(-300).
 app.post('/api/findings/:id/delete', route(async (req, res) => {
     findings = findings.filter(f => f.id !== req.params.id);
     persistFindings();
+    audit({type: 'findings.deleted', actorId: 'owner', recipientId: req.params.id, result: 'ok'});
     res.json({ok: true});
 }));
 app.post('/api/findings/clear', route(async (req, res) => {
+    audit({type: 'findings.deleted', actorId: 'owner', result: findings.length + '-all'});
     findings = [];
     persistFindings();
     res.json({ok: true});
@@ -1266,6 +1321,7 @@ app.post('/v1/jobs/:id/result', route(async (req, res) => {
         await performActions(job, findings.filter(f => f.jobId === job.id));
         job.status = 'done';
     } catch (e) {
+        logError('job ' + job.id, e);
         job.status = 'failed';
         job.error = String(e.message).slice(0, 300);
     } finally {
@@ -1384,6 +1440,7 @@ async function runJob(job) {
         await performActions(job, found, messages);
         job.status = 'done';
     } catch (e) {
+        logError('job ' + job.id, e);
         job.status = 'failed';
         job.error = /FLOOD|seconds/.test(String(e.errorMessage || '')) || e.seconds ? (fail(e), status.error) : String(e.message || e).slice(0, 300);
     } finally {

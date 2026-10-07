@@ -40,7 +40,9 @@ export function createContentWorker({
                                         agents,
                                         readUrl = readPublicUrl,
                                         fetchApi = (url, options) => requestModel({url, ...options}),
-                                        persist
+                                        persist,
+                                        log = () => {
+                                        }
                                     }) {
     let working = false;
     const allow = (task, operation = 'content.prepare', groupId) => task.agentId && agents?.authorize({id: task.agentId}, {operation, groupId});
@@ -154,6 +156,7 @@ export function createContentWorker({
                 task.error = String(e.message).slice(0, 500);
                 task.completedAt = Date.now();
                 persist();
+                log('content task ' + task.id, e);
             }
         } finally {
             working = false;
