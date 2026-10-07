@@ -111,6 +111,7 @@ const credentials = fromEnv || read('credentials.json', {});
 let client, dialogs = new Map(), telegramFolders = [], folderMemberships = new Map(), busy = false, deadline = 0, timer,
     cooldown = 0;
 let status = {phase: 'idle', error: '', qr: null, user: null};
+let myPhoto = null;
 let selection = read('selection.json', []);
 let rules = read('rules.json', []), jobs = read('jobs.json', []), findings = read('findings.json', []);
 let llm = mergeLlm(read('llm.json', {}));
@@ -373,9 +374,11 @@ async function authorized(user) {
         error: '',
         qr: null,
         user: user.firstName || user.username || 'Аккаунт подключён',
+        profileUrl: user.username ? 'https://t.me/' + user.username : 'tg://user?id=' + senderAccountId,
         connectedAt: Date.now()
     };
     deadline = 0;
+    myPhoto = null;
     // Сразу подтягиваем группы: интерфейсу и правилам нужны названия выбранных источников.
     try {
         await loadGroups();
@@ -755,6 +758,13 @@ async function collectHistory(id, {afterId = 0, since = 0, max = 500, topicId = 
 
 app.get('/api/messages/:id', route(async (req, res) => res.json(await getMessages(req.params.id, req.query))));
 app.get('/api/topics/:id', route(async (req, res) => res.json(await getTopics(req.params.id, req.query))));
+// Аватарка подключённого аккаунта для шапки; сбрасывается при каждом входе.
+app.get('/api/me/photo', route(async (req, res) => {
+    if (status.phase !== 'connected') return res.sendStatus(404);
+    myPhoto ||= await client.downloadProfilePhoto('me', {isBig: false});
+    if (!myPhoto?.length) return res.sendStatus(404);
+    res.type('image/jpeg').send(myPhoto);
+}));
 // Превью вложения для интерфейса. Держим последние 200 в памяти, чтобы не дёргать Telegram при каждом показе.
 const thumbCache = new Map();
 app.get('/api/media/:id/:msg', route(async (req, res) => {

@@ -23,6 +23,7 @@ export function signedOut(message = '') {
     for (const node of document.querySelectorAll('main,nav,#toasts')) node.replaceChildren();
     $('statusPill').textContent = 'Требуется вход';
     $('ownerLogout').hidden = true;
+    $('profileLink').hidden = true;
     $('ownerLogin').hidden = false;
     $('ownerLoginMessage').textContent = message;
     void showLoginForm($);
@@ -73,7 +74,11 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
         'content.prepare': 'Готовить посты',
         'rules.manage': 'Предлагать правила',
         'messages.send': 'Отправлять сообщения',
-        'content.publish': 'Публиковать посты'
+        'content.publish': 'Публиковать посты',
+        'topics.manage': 'Управлять топиками',
+        'messages.delete': 'Удалять сообщения',
+        'messages.trash': 'Удалять в корзину',
+        'peers.resolve': 'Искать chatId'
     };
     for (const [value, title] of Object.entries(permissions)) {
         const l = node('label', title), input = node('input');
@@ -104,6 +109,7 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
         $('protectionStatus').textContent = status.storageMode === 'protected' ? 'Файлы зашифрованы. Приёмка подписи и Keychain ещё не подтверждена.' : 'Режим разработки: файлы не зашифрованы. Другие приложения этого пользователя могут их прочитать.';
         options($('securityChats'), groups().map(g => [g.id, g.title || g.id]));
         options($('securitySendChats'), groups().map(g => [g.id, g.title || g.id]));
+        options($('securityTrashChat'), [['', 'не задана'], ...groups().map(g => [g.id, g.title || g.id])]);
         options($('grantChat'), [['manual', 'Ручной текст и публичные источники'], ...groups().map(g => [g.id, g.title || g.id])]);
         options($('grantAgent'), agents.filter(a => a.expiresAt > Date.now()).map(a => [a.id, a.name]));
         $('securityAgents').replaceChildren();
@@ -179,6 +185,7 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
         const chatIds = groups().map(g => g.id.toLowerCase());
         for (const option of $('securitySendChats').options) option.selected = agent.recipients.includes(option.value.toLowerCase());
         $('securityRecipients').value = agent.recipients.filter(r => !chatIds.includes(r)).join(', ');
+        $('securityTrashChat').value = agent.trashChatId || '';
         $('securityDays').value = Math.min(365, Math.max(1, Math.ceil((agent.expiresAt - Date.now()) / 86400000)));
         setEditing(agent);
         $('securityAgentDetails').open = true;
@@ -197,6 +204,7 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
                 permissions: [...$('securityPermissions').querySelectorAll('input:checked')].map(i => i.value),
                 groupIds: selected($('securityChats')),
                 recipients: [...selected($('securitySendChats')), ...$('securityRecipients').value.split(/[\n,]/).map(s => s.trim()).filter(Boolean)],
+                trashChatId: $('securityTrashChat').value || null,
                 expiresAt: Date.now() + Number($('securityDays').value) * 86400000
             };
             if (editingAgent) {
@@ -220,6 +228,7 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
                 `Права: ${agent.permissions.join(', ')}`,
                 `Чаты для чтения: ${agent.groupIds.map(title).join(', ') || 'нет'}`,
                 `Куда можно отправлять: ${agent.recipients.map(title).join(', ') || 'нет'}`,
+                ...(agent.trashChatId ? [`Чат-корзина: ${title(agent.trashChatId.toLowerCase())}`] : []),
                 'Сначала прочитай GET /help. claimToken обязателен для результата задачи. Не публикуй без моего задания. Ключ показывается только сейчас; сохрани его в своём защищённом хранилище.'
             ].join('\n');
             await refresh();

@@ -149,7 +149,7 @@ function changed(name, data) {
 }
 
 // ---- Вкладки и первые шаги ----
-const TABS = ['findings', 'rules', 'chats', 'content', 'outgoing', 'settings'];
+const TABS = ['findings', 'rules', 'chats', 'content', 'outgoing', 'tools', 'settings'];
 const ALIASES = {connection: 'settings', agents: 'settings', llmBox: 'settings', read: 'chats'};
 let activeTab = '';
 
@@ -218,6 +218,15 @@ async function poll() {
         $('state').classList.toggle('ok', phase === 'connected');
         $('statusPill').textContent = phase === 'connected' ? '● ' + (s.user || 'Telegram подключён') : '○ ' + stateText;
         $('statusPill').className = 'pill' + (phase === 'connected' ? ' ok' : '');
+        $('profileLink').hidden = phase !== 'connected';
+        if (phase === 'connected' && $('profileLink').dataset.at !== String(s.connectedAt)) {
+            $('profileLink').dataset.at = s.connectedAt;
+            $('profileLink').href = s.profileUrl;
+            $('profilePhoto').hidden = false;
+            $('profileLink').dataset.initial = (s.user || '?')[0].toUpperCase();
+            $('profilePhoto').onerror = () => $('profilePhoto').hidden = true;
+            $('profilePhoto').src = '/api/me/photo?' + s.connectedAt;
+        }
         $('connect').hidden = phase === 'connected';
         $('connect').disabled = !s.configured || ['connecting', 'qr', 'password'].includes(phase) || s.cooldownUntil > Date.now();
         $('connect').textContent = s.configured ? 'Подключить Telegram' : 'Сначала укажите API-реквизиты';
@@ -1034,6 +1043,46 @@ async function loadOutbox() {
 }
 
 $('outboxFilter').onchange = renderOutbox;
+
+// ---- Сервис: поиск chatId ----
+const PEER_TYPE = {user: 'пользователь', bot: 'бот', group: 'группа', supergroup: 'супергруппа', forum: 'форум', channel: 'канал'};
+
+$('resolveForm').onsubmit = e => {
+    e.preventDefault();
+    action(async () => {
+        const inputs = $('resolveInput').value.split('\n').map(s => s.trim()).filter(Boolean);
+        const {results} = await busy($('resolveSubmit'), () => api('resolve', {inputs}));
+        $('resolveList').replaceChildren(...results.map(r => {
+            const row = el('div', 'card'), head = el('div', 'card-head');
+            head.append(el('span', 'muted', r.input));
+            row.append(head);
+            if (r.error) {
+                row.append(el('p', 'bad', r.error));
+                return row;
+            }
+            const copy = el('button', 'secondary small', 'Скопировать');
+            copy.type = 'button';
+            copy.onclick = () => action(async () => {
+                await navigator.clipboard.writeText(r.chatId);
+                toast('chatId скопирован');
+            });
+            const id = el('code', 'peer-id', r.chatId);
+            head.append(id, copy);
+            if (r.link) {
+                const open = el('a', 'button secondary small', 'Открыть в Telegram');
+                open.href = r.link;
+                open.target = '_blank';
+                open.rel = 'noopener';
+                head.append(open);
+            }
+            row.append(el('p', null, [PEER_TYPE[r.type] || r.type, r.title, r.username && '@' + r.username].filter(Boolean).join(' · ')));
+            const flags = [r.inDialogs ? 'есть в диалогах' : 'нет в диалогах аккаунта', r.monitored && 'отслеживается'].filter(Boolean);
+            row.append(el('p', 'muted', flags.join(' · ')));
+            return row;
+        }));
+        flash('resolveInfo', `Найдено ${results.filter(r => !r.error).length} из ${results.length}.`);
+    }, 'resolveInfo');
+};
 
 async function init() {
     try {

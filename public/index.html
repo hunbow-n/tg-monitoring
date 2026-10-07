@@ -10,7 +10,10 @@
 <header>
     <div class="bar">
         <strong class="brand">AIANT <span>Monitor</span></strong>
-        <span id="statusPill" class="pill">Проверяем…</span>
+        <span class="account">
+            <a id="profileLink" class="avatar" target="_blank" rel="noopener" title="Открыть профиль в Telegram" hidden><img id="profilePhoto" alt=""></a>
+            <span id="statusPill" class="pill">Проверяем…</span>
+        </span>
         <button id="ownerLogout" class="secondary small" hidden>Выйти</button>
     </div>
     <nav id="tabs">
@@ -19,6 +22,7 @@
         <a href="#chats" data-tab="chats">Чаты</a>
         <a href="#content" data-tab="content">Контент <span id="contentBadge" class="badge" hidden></span></a>
         <a href="#outgoing" data-tab="outgoing">Отправка</a>
+        <a href="#tools" data-tab="tools">Сервис</a>
         <a href="#settings" data-tab="settings">Настройки</a>
     </nav>
 </header>
@@ -379,6 +383,21 @@
         </section>
     </div>
 
+    <!-- ===== Сервис ===== -->
+    <div class="tab" data-tab="tools">
+        <section>
+            <h2>Найти chatId</h2>
+            <form id="resolveForm" class="rule-form">
+                <label>По одному на строке, до 20<textarea id="resolveInput" rows="5" required
+                                                         placeholder="@username или t.me/username&#10;https://t.me/c/1234567890/55 — ссылка на сообщение&#10;https://t.me/+инвайт&#10;-1001234567890 или 1234567890&#10;+7 999 123-45-67"></textarea></label>
+                <div class="actions"><button id="resolveSubmit">Найти</button><span id="resolveInfo" role="status"></span></div>
+            </form>
+            <p class="muted">По голому ID Telegram отдаёт только чаты и людей, которых уже знает аккаунт. По инвайту
+                ID можно получить, только если аккаунт состоит в чате.</p>
+            <div id="resolveList"></div>
+        </section>
+    </div>
+
     <!-- ===== Настройки ===== -->
     <div class="tab" data-tab="settings">
         <div class="grid">
@@ -447,6 +466,7 @@
                         <label>Чаты для отправки<select id="securitySendChats" multiple></select></label>
                         <label>Другие адресаты отправки (username или ID, через запятую)<textarea id="securityRecipients"
                                                                                            rows="2"></textarea></label>
+                        <label>Чат-корзина для «Удалять в корзину» (удалённое пересылается сюда)<select id="securityTrashChat"></select></label>
                         <label>Срок в днях<input id="securityDays" type="number" min="1" max="365" value="30" required></label>
                         <button id="securityAgentSubmit">Выдать ключ</button>
                         <button id="securityAgentCancel" type="button" class="secondary" hidden>Отмена</button>
