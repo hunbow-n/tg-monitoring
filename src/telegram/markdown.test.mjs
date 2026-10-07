@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseMarkdown} from './markdown.mjs';
+import {parseMarkdown, toMarkdown} from './markdown.mjs';
+import {Api} from 'telegram/tl/index.js';
 
 const summary = entities => entities.map(({className, offset, length, url, language, collapsed}) => ({
     className, offset, length,
@@ -87,4 +88,19 @@ test('Обычный текст и некорректная ссылка ост�
     assert.deepEqual(summary(parsed.entities), [
         {className: 'MessageEntityBold', offset: 6, length: 5},
     ]);
+});
+
+test('Форматирование и ссылки оригинала переводятся в Markdown без потерь', () => {
+    for (const source of [
+        '**жирный** _курсив_ ~~з~~ `код` и [ссылка](https://a.b/c) 2\\*3\\_x',
+        '> цитата\n> вторая\nтекст',
+        '```js\nconst a = 1\n```',
+        '__под__ ||спойлер|| [**жирная ссылка**](https://x.y)',
+    ]) {
+        const parsed = parseMarkdown(source);
+        assert.equal(toMarkdown(parsed.message, parsed.entities), source);
+    }
+    const url = new Api.MessageEntityUrl({offset: 0, length: 12});
+    assert.equal(toMarkdown('https://a.bc', [url]), 'https://a.bc');
+    assert.equal(toMarkdown('😀 эмодзи', [new Api.MessageEntityCustomEmoji({offset: 0, length: 2, documentId: 1n})]), null);
 });

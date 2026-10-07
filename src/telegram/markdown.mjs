@@ -188,3 +188,49 @@ function joinParts(parts, separator) {
     entities.sort(byOffset);
     return {message, entities, offsets};
 }
+
+// Обратное преобразование для правки: сущности Telegram → Markdown в синтаксисе parseMarkdown.
+// Ссылки, @упоминания и хештеги, которые Telegram распознаёт в тексте сам, не размечаются.
+const AUTO_ENTITIES = new Set(['MessageEntityUrl', 'MessageEntityMention', 'MessageEntityHashtag', 'MessageEntityCashtag',
+    'MessageEntityBotCommand', 'MessageEntityEmail', 'MessageEntityPhone', 'MessageEntityBankCard']);
+const MARKS = {
+    MessageEntityBold: '**', MessageEntityItalic: '_', MessageEntityUnderline: '__', MessageEntityStrike: '~~',
+    MessageEntitySpoiler: '||', MessageEntityCode: '`'
+};
+const sameEntities = (a, b) => a.length === b.length && a.every((e, i) => e.className === b[i].className &&
+    e.offset === b[i].offset && e.length === b[i].length && (e.url || '') === (b[i].url || '') &&
+    (e.language || '') === (b[i].language || '') && !!e.collapsed === !!b[i].collapsed);
+
+export const formattingOf = (entities = []) => (entities || []).filter(e => !AUTO_ENTITIES.has(e.className)).sort(byOffset);
+
+// null — форматирование не выражается Markdown без потерь (кастомные эмодзи, упоминания по ID, пересечения).
+export function toMarkdown(text, entities = []) {
+    const own = formattingOf(entities);
+    const opens = new Map(), closes = new Map(), at = (map, i) => map.get(i) ?? map.set(i, []).get(i);
+    for (const e of own) {
+        const start = e.offset, end = e.offset + e.length;
+        if (e.className === 'MessageEntityTextUrl') {
+            at(opens, start).push('[');
+            at(closes, end).unshift('](' + e.url + ')');
+        } else if (e.className === 'MessageEntityPre') {
+            at(opens, start).push('```' + (e.language || '') + '\n');
+            at(closes, end).unshift('\n```');
+        } else if (e.className === 'MessageEntityBlockquote') {
+            const prefix = e.collapsed ? '>! ' : '> ';
+            for (let i = start; i < end; i++) if (i === start || text[i - 1] === '\n') at(opens, i).unshift(prefix);
+        } else if (MARKS[e.className]) {
+            at(opens, start).push(MARKS[e.className]);
+            at(closes, end).unshift(MARKS[e.className]);
+        } else return null;
+    }
+    const code = own.filter(e => e.className === 'MessageEntityCode' || e.className === 'MessageEntityPre');
+    let out = '';
+    for (let i = 0; i <= text.length; i++) {
+        out += (closes.get(i) || []).join('') + (opens.get(i) || []).join('');
+        if (i === text.length) break;
+        const c = text[i], inCode = code.some(e => i >= e.offset && i < e.offset + e.length);
+        out += !inCode && ('\\`*_[]~|'.includes(c) || (c === '>' && (i === 0 || text[i - 1] === '\n'))) ? '\\' + c : c;
+    }
+    const back = parseMarkdown(out);
+    return back.message === text && sameEntities(back.entities, own) ? out : null;
+}

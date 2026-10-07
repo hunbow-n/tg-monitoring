@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {sendOutgoing} from './send.mjs';
+import {editOutgoing, replaceInMessage, sendOutgoing} from './send.mjs';
+import {Api} from 'telegram/tl/index.js';
 
 test('Текст отправляется сообщением, фото — файлом с подписью', async () => {
     const calls = [];
@@ -69,4 +70,33 @@ test('Markdown-ссылки и оформление передаются сущ�
     assert.equal(calls[1].formattingEntities[0].className, 'MessageEntityTextUrl');
     assert.equal(calls[0].parseMode, false);
     assert.equal(calls[1].parseMode, false);
+});
+
+test('Правка передаёт новый текст и Markdown-сущности', async () => {
+    let call;
+    const client = {editMessage: async (...args) => (call = args, {id: 5})};
+    await editOutgoing(client, 'peer', 5, {text: '**Новое**', format: 'markdown'});
+    assert.equal(call[0], 'peer');
+    assert.equal(call[1].message, 5);
+    assert.equal(call[1].text, 'Новое');
+    assert.equal(call[1].formattingEntities.length, 1);
+});
+
+test('Замена фрагмента сдвигает всё оформление, включая кастомные эмодзи и упоминания', () => {
+    const text = '😀 Привет, Иван! Ссылка тут.';
+    const emoji = new Api.MessageEntityCustomEmoji({offset: 0, length: 2, documentId: 1n}),
+        mention = new Api.MessageEntityMentionName({offset: 11, length: 4, userId: 7n}),
+        link = new Api.MessageEntityTextUrl({offset: 17, length: 6, url: 'https://a.b'});
+    const result = replaceInMessage(text, [emoji, mention, link], [{find: 'Привет', with: 'Добрый день'}, {find: 'тут', with: 'здесь'}]);
+    assert.equal(result.text, '😀 Добрый день, Иван! Ссылка здесь.');
+    assert.deepEqual(result.entities.map(e => [e.className, e.offset, e.length]), [
+        ['MessageEntityCustomEmoji', 0, 2], ['MessageEntityMentionName', 16, 4], ['MessageEntityTextUrl', 22, 6]]);
+    assert.equal(result.entities[0].documentId, 1n);
+    assert.ok(result.entities[2] instanceof Api.MessageEntityTextUrl);
+    assert.equal(replaceInMessage(text, [link], [{find: 'Ссылка', with: 'Сайт'}]).entities[0].length, 4);
+    assert.throws(() => replaceInMessage(text, [link], [{find: 'Ссылка тут', with: 'x'}]), /задевает оформление/);
+    assert.throws(() => replaceInMessage(text, [link], [{find: 'ка тут', with: 'x'}]), /задевает оформление/);
+    assert.deepEqual(replaceInMessage(text, [link], [{find: ' Ссылка тут', with: ''}]).entities, []);
+    assert.throws(() => replaceInMessage(text, [], [{find: 'нет', with: 'x'}]), /не найден/);
+    assert.throws(() => replaceInMessage('а а', [], [{find: 'а', with: 'б'}]), /несколько раз/);
 });
