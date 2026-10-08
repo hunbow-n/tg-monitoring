@@ -292,8 +292,10 @@ $('passwordForm').onsubmit = e => {
 // ---- Чаты ----
 function sectionIds(key) {
     if (key === 'saved') return groups.filter(g => g.kind === 'saved');
-    if (key === 'unfiled') return groups.filter(g => g.kind !== 'saved' && !g.folders?.length);
-    return groups.filter(g => g.kind !== 'saved' && g.folders?.some(f => String(f) === key));
+    if (key === 'archive') return groups.filter(g => g.kind !== 'saved' && g.archived);
+    const regular = groups.filter(g => g.kind !== 'saved' && !g.archived);
+    if (key === 'unfiled') return regular.filter(g => !g.folders?.length);
+    return regular.filter(g => g.folders?.some(f => String(f) === key));
 }
 
 function updateSaveBar() {
@@ -328,12 +330,27 @@ function renderGroups() {
             for (const c of document.querySelectorAll('#groups input[data-source-id]')) if (c.dataset.sourceId === g.id) c.checked = check.checked;
             updateSaveBar();
         };
-        label.append(check, document.createTextNode(g.title || g.id));
+        const avatar = el('span', 'avatar small'), photo = el('img');
+        avatar.dataset.initial = [...(g.title || '?')][0].toUpperCase();
+        photo.loading = 'lazy';
+        photo.alt = '';
+        photo.onerror = () => photo.remove();
+        photo.src = '/api/groups/' + encodeURIComponent(g.id) + '/photo';
+        avatar.append(photo);
+        label.append(check, avatar, document.createTextNode(g.title || g.id));
         const chip = {channel: 'канал', user: 'личный', bot: 'бот'}[g.kind];
         if (chip) label.append(el('span', 'chip', chip));
         if (pinned) label.append(el('span', 'chip', 'закреплён'));
         if (g.forum) label.append(el('span', 'chip', 'топики'));
         row.append(label);
+        if (g.link) {
+            const open = el('a', 'open-link', '↗');
+            open.href = g.link;
+            open.target = '_blank';
+            open.rel = 'noopener';
+            open.title = 'Открыть в Telegram';
+            row.append(open);
+        }
         return row;
     };
     for (const section of sections) {
@@ -369,15 +386,16 @@ function renderSources() {
 
 let groupsLoading = false, groupsAutoLoaded = false;
 
-async function loadGroups() {
+async function loadGroups(fresh) {
     if (groupsLoading) return;
     groupsLoading = true;
     try {
         await busy($('groupsLoad'), async () => {
-            const data = await api('groups');
+            const data = await api(fresh ? 'groups?fresh=1' : 'groups');
             const dirty = groups.length && !sameSet(selected, saved);
             groups = data.groups;
             folders = data.folders || [];
+            if (data.warning) toast(data.warning, {error: true});
             if (!dirty) selected = new Set(saved);
             $('groupTools').hidden = false;
             $('saveBar').hidden = false;
@@ -388,7 +406,7 @@ async function loadGroups() {
     }
 }
 
-$('groupsLoad').onclick = () => action(loadGroups);
+$('groupsLoad').onclick = () => action(() => loadGroups(true));
 $('search').oninput = renderGroups;
 $('onlySelected').onchange = renderGroups;
 $('save').onclick = () => action(() => busy($('save'), async () => {

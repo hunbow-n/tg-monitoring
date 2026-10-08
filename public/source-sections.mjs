@@ -13,7 +13,9 @@ function orderedSources(sources, selected, limit, query, folderMatches, pinned =
 export function sourceSections(sources, folders, selected, limit = 50, search = '') {
     const query = search.trim().toLocaleLowerCase();
     const saved = sources.filter(source => source.kind === 'saved');
-    const regular = sources.filter(source => source.kind !== 'saved');
+    // Архивные чаты показываем только в «Архиве», даже если они входят в папку Telegram.
+    const archived = sources.filter(source => source.kind !== 'saved' && source.archived);
+    const regular = sources.filter(source => source.kind !== 'saved' && !source.archived);
     const definitions = folders.map(folder => ({
         key: String(folder.id),
         title: folder.title,
@@ -25,7 +27,7 @@ export function sourceSections(sources, folders, selected, limit = 50, search = 
         title: 'Без папки',
         pinned: [],
         sources: regular.filter(source => !source.folders?.length)
-    });
+    }, {key: 'archive', title: 'Архив', pinned: [], sources: archived});
 
     const sections = definitions.map(section => {
         const items = orderedSources(section.sources, selected, limit, query, section.title.toLocaleLowerCase().includes(query), section.pinned);

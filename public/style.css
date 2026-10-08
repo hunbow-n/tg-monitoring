@@ -121,7 +121,14 @@ header {
     object-fit: cover;
 }
 
-.avatar:hover {
+.avatar.small {
+    flex: none;
+    width: 26px;
+    height: 26px;
+    font-size: 12px;
+}
+
+a.avatar:hover {
     outline: 2px solid var(--accent);
 }
 
@@ -725,6 +732,17 @@ small {
     gap: 10px;
     border-bottom: 1px solid var(--line-2);
     padding: 10px 0;
+}
+
+.open-link {
+    flex: none;
+    padding: 2px 6px;
+    color: var(--muted);
+    text-decoration: none;
+}
+
+.open-link:hover {
+    color: var(--accent);
 }
 
 .group label {

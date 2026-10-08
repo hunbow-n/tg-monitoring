@@ -125,6 +125,14 @@ test('keeps Telegram folder order and puts pinned chats before selected and rece
     ]);
 });
 
+test('архивные чаты видны только в секции «Архив»', () => {
+    const sections = sourceSections([
+        {id: 'a', kind: 'group', title: 'Архивный', date: 1, folders: [2], archived: true},
+        {id: 'b', kind: 'group', title: 'Обычный', date: 2, folders: []},
+    ], [{id: 2, title: 'Работа'}], new Set());
+    assert.deepEqual(sections.map(s => [s.title, s.sources.map(x => x.id)]), [['Без папки', ['b']], ['Архив', ['a']]]);
+});
+
 test('search ignores the per-folder limit and finds sources by folder title', () => {
     const sources = Array.from({length: 55}, (_, i) => ({
         id: String(i),

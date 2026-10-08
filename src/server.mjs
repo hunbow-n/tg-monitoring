@@ -10,7 +10,7 @@ import {historyParams, imageType, mediaPhoto, mediaThumb, messageRecord, pagePar
 import {formattingOf, toMarkdown} from './telegram/markdown.mjs';
 import {reactionInput, reactionsOf} from './telegram/reactions.mjs';
 import {dialogFolders, readableDialogs} from './telegram/folders.mjs';
-import {peerLink, resolvePeer} from './telegram/resolve.mjs';
+import {describePeer, peerLink, resolvePeer} from './telegram/resolve.mjs';
 import {topicCreate, topicEdit, topicId, topicMove} from './telegram/topics.mjs';
 import {generateRandomBigInt} from 'telegram/Helpers.js';
 import {adHocJob, enqueueRule, trimJobs, validateRule} from './jobs.mjs';
@@ -111,7 +111,7 @@ const credentials = fromEnv || read('credentials.json', {});
 let client, dialogs = new Map(), telegramFolders = [], folderMemberships = new Map(), busy = false, deadline = 0, timer,
     cooldown = 0;
 let status = {phase: 'idle', error: '', qr: null, user: null};
-let myPhoto = null;
+let myPhoto = null, groupsLoadedAt = 0;
 let selection = read('selection.json', []);
 let rules = read('rules.json', []), jobs = read('jobs.json', []), findings = read('findings.json', []);
 let llm = mergeLlm(read('llm.json', {}));
@@ -379,6 +379,8 @@ async function authorized(user) {
     };
     deadline = 0;
     myPhoto = null;
+    groupsLoadedAt = 0;
+    chatPhotos.clear();
     // Сразу подтягиваем группы: интерфейсу и правилам нужны названия выбранных источников.
     try {
         await loadGroups();
@@ -551,9 +553,17 @@ app.post('/api/password', route(async (req, res) => {
         busy = false;
     }
 }));
+// Свежий список не перезапрашиваем, а при отказе Telegram отдаём уже загруженный — с предупреждением, а не ошибкой.
 app.get('/api/groups', route(async (req, res) => {
-    await loadGroups();
-    res.json({groups: [...dialogs].map(([id, d]) => publicGroup(id, d)), folders: telegramFolders});
+    let warning;
+    if (req.query.fresh || Date.now() - groupsLoadedAt > 60000) try {
+        await loadGroups();
+    } catch (e) {
+        if (!dialogs.size || e.httpStatus === 401) throw e;
+        const wait = Math.ceil((cooldown - Date.now()) / 1000);
+        warning = 'Показан ранее загруженный список. ' + (wait > 0 ? `Telegram просит подождать ещё ${wait} с.` : describe(e));
+    }
+    res.json({groups: [...dialogs].map(([id, d]) => publicGroup(id, d)), folders: telegramFolders, warning});
 }));
 // Сервисный поиск chatId: по строке на вход, ошибка одной строки не мешает остальным.
 async function resolveInputs(raw, extra, options) {
@@ -602,8 +612,10 @@ const publicGroup = (id, d) => ({
     title: d?.entity?.self ? 'Избранное' : (d?.title || (d ? 'Без названия' : null)),
     date: d?.date || 0,
     forum: !!d?.entity?.forum,
+    archived: !!d?.archived,
     kind: sourceKind(d),
-    folders: folderMemberships.get(id) || []
+    folders: folderMemberships.get(id) || [],
+    link: d?.entity && !d.entity.self ? peerLink(describePeer(d.entity), d.message?.id) : null
 });
 // Поднимаем соединение, если сокет отвалился при живой сессии: иначе Telegram отвечает
 // «Cannot send requests while disconnected», а статус продолжает показывать «подключён».
@@ -626,6 +638,7 @@ async function loadGroups() {
     const folderData = dialogFolders((await client.getDialogFilters()).filters, dialogs);
     telegramFolders = folderData.folders;
     folderMemberships = folderData.memberships;
+    groupsLoadedAt = Date.now();
 }
 
 async function allowedGroup(id, operation = 'history.read') {
@@ -764,6 +777,23 @@ app.get('/api/me/photo', route(async (req, res) => {
     myPhoto ||= await client.downloadProfilePhoto('me', {isBig: false});
     if (!myPhoto?.length) return res.sendStatus(404);
     res.type('image/jpeg').send(myPhoto);
+}));
+// Миниатюры чатов для списка источников; кеш сбрасывается при входе, как и аватарка аккаунта.
+const chatPhotos = new Map();
+app.get('/api/groups/:id/photo', route(async (req, res) => {
+    const entity = status.phase === 'connected' && dialogs.get(req.params.id)?.entity;
+    if (!entity?.photo || /Empty$/.test(entity.photo.className)) return res.sendStatus(404);
+    // Без фото строка показывает букву, поэтому сбой загрузки не ошибка: пропускаем и не кешируем.
+    if (!chatPhotos.has(req.params.id)) try {
+        if (Date.now() < cooldown) return res.sendStatus(503);
+        chatPhotos.set(req.params.id, await client.downloadProfilePhoto(entity, {isBig: false}));
+    } catch (e) {
+        describe(e);
+        return res.sendStatus(503);
+    }
+    const photo = chatPhotos.get(req.params.id);
+    if (!photo?.length) return res.sendStatus(404);
+    res.set('Cache-Control', 'private, max-age=3600').type('image/jpeg').send(photo);
 }));
 // Превью вложения для интерфейса. Держим последние 200 в памяти, чтобы не дёргать Telegram при каждом показе.
 const thumbCache = new Map();
