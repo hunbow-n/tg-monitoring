@@ -1019,6 +1019,9 @@ const OUTBOX_STATUS = {
     cancelled: 'отменено'
 };
 let outbox = [];
+const outboxSender = m => m.ruleId ? 'правило «' + (rules.find(r => r.id === m.ruleId)?.name || m.ruleId) + '»'
+    : m.originAgentId ? 'агент ' + (securityController?.agents().find(a => a.id === m.originAgentId)?.name || m.originAgentId)
+        : m.source === 'content' ? 'контент-план' : 'вы';
 
 function renderOutbox() {
     const filter = $('outboxFilter').value;
@@ -1032,9 +1035,17 @@ function renderOutbox() {
     for (const m of list) {
         const row = el('div', 'card'), head = el('div', 'card-head');
         head.append(el('span', 'status ' + m.status, OUTBOX_STATUS[m.status] || m.status), el('strong', null, m.recipientName || recipientName(m.recipient)), el('span', 'muted', fmtMs(m.sendAt)));
-        row.append(head, el('p', 'prompt', m.text));
+        const where = [m.topicId && topicLabel(m.resolvedPeerId || m.recipient, m.topicId), m.replyToMessageId && 'ответ на #' + m.replyToMessageId, m.messageId && 'сообщение #' + m.messageId].filter(Boolean);
+        row.append(head, el('p', 'muted', ['Отправитель: ' + outboxSender(m), ...where].join(' · ')), el('p', 'prompt', m.text));
         if (m.error) row.append(el('p', 'bad', m.error));
         const actions = el('div', 'actions');
+        if (m.link) {
+            const a = el('a', null, 'Открыть в Telegram');
+            a.href = m.link;
+            a.target = '_blank';
+            a.rel = 'noopener';
+            actions.append(a);
+        }
         if (m.sourceLink) {
             const a = el('a', null, 'Исходная заявка');
             a.href = m.sourceLink;
