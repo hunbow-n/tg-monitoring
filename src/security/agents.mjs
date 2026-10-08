@@ -65,6 +65,15 @@ export function createAgents({state, persist, selection = () => [], now = Date.n
             persist();
             return publicAgent(agent);
         },
+        reissue(id) {
+            const agent = state.agents.find(a => a.id === id);
+            if (!agent) throw new Error('Агент не найден или ключ отозван.');
+            if (agent.expiresAt <= now()) throw new Error('Срок ключа истёк. Сначала продлите его через «Изменить».');
+            const key = randomBytes(32).toString('hex');
+            Object.assign(agent, {keyHash: hash(key), updatedAt: now()});
+            persist();
+            return {agent: publicAgent(agent), key};
+        },
         revoke(id) {
             const i = state.agents.findIndex(a => a.id === id);
             if (i < 0) throw new Error('Агент не найден.');

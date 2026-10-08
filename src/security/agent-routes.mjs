@@ -39,6 +39,11 @@ export function installAgentRoutes({
         audit({type: 'agent.revoked', actorId: 'owner', result: 'ok'});
         res.json({ok: true});
     }));
+    app.post('/api/agents/:id/reissue', route(async (req, res) => {
+        const result = agents.reissue(req.params.id);
+        audit({type: 'agent.reissued', actorId: 'owner', recipientId: result.agent.id, result: 'ok'});
+        res.json(result);
+    }));
     app.get('/api/rule-proposals', (req, res) => res.json({proposals: state.proposals || []}));
     app.post('/api/rule-proposals/:id/reject', route(async (req, res) => {
         const p = state.proposals?.find(p => p.id === req.params.id);

@@ -305,6 +305,28 @@ test('Локальный API закрывает секреты и не начи�
         } finally {
             await new Promise(resolve => imageApi.close(resolve));
         }
+        const reissueUrl = base + '/api/agents/' + contentAgent.id + '/reissue';
+        assert.equal((await nativeFetch(reissueUrl, {method: 'POST', headers: contentHeaders, body: '{}'})).status, 401);
+        assert.equal((await fetch(reissueUrl, {method: 'POST'})).status, 403);
+        const beforeReissue = await (await contentGet('content/posts')).json();
+        const response = await fetch(reissueUrl, {method: 'POST', headers: uiHeaders, body: '{}'});
+        assert.equal(response.status, 200);
+        assert.equal(response.headers.get('cache-control'), 'no-store');
+        const reissued = await response.json();
+        assert.deepEqual(reissued.agent, {...contentAgent, updatedAt: reissued.agent.updatedAt});
+        assert.notEqual(reissued.key, contentKey);
+        assert.equal((await contentGet('content/posts')).status, 401);
+        const newHeaders = {Authorization: 'Bearer ' + reissued.key};
+        const accessiblePosts = await fetch(base + '/v1/content/posts', {headers: newHeaders});
+        assert.equal(accessiblePosts.status, 200);
+        assert.deepEqual(await accessiblePosts.json(), beforeReissue);
+        assert.equal((await fetch(base + '/v1/outbox', {headers: newHeaders})).status, 403);
+        const registry = await (await fetch(base + '/api/agents')).json();
+        assert.ok(!JSON.stringify(registry).includes(reissued.key));
+        assert.ok(!JSON.stringify(registry).includes('keyHash'));
+        const events = await (await fetch(base + '/api/security/audit')).json();
+        assert.ok(events.events.some(e => e.type === 'agent.reissued' && e.recipientId === contentAgent.id));
+        assert.ok(!JSON.stringify(events).includes(reissued.key));
         await fetch(base + '/api/agents/' + contentAgent.id + '/revoke', {
             method: 'POST',
             headers: uiHeaders,

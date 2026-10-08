@@ -1,4 +1,4 @@
-const types = new Set(['owner.paired', 'owner.login', 'owner.password','owner.logout', 'owner.revoked', 'agent.issued', 'agent.updated','agent.revoked', 'policy.granted', 'policy.revoked', 'retention.applied', 'topics.changed',
+const types = new Set(['owner.paired', 'owner.login', 'owner.password','owner.logout', 'owner.revoked', 'agent.issued', 'agent.updated', 'agent.reissued','agent.revoked', 'policy.granted', 'policy.revoked', 'retention.applied', 'topics.changed',
     'owner.denied', 'agent.denied', 'telegram.connected', 'telegram.config', 'selection.changed', 'llm.changed',
     'rule.changed', 'rule.proposed', 'message.queued', 'message.sent', 'message.cancelled', 'message.edited',
     'messages.deleted', 'findings.deleted', 'message.reacted', 'messages.trashed', 'message.copied']);

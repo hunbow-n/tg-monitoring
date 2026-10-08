@@ -121,6 +121,20 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
             edit.className = 'secondary small';
             edit.onclick = () => editAgent(agent);
             row.append(edit);
+            const reissue = node('button', 'Перевыпустить');
+            reissue.className = 'secondary small';
+            confirmClick(reissue, 'Старый ключ перестанет работать. Перевыпустить?', () => action(async () => {
+                reissue.disabled = true;
+                try {
+                    const result = await api('agents/' + agent.id + '/reissue', {});
+                    showIssued(result);
+                    await refresh();
+                    $('securityIssued').scrollIntoView({behavior: 'smooth'});
+                } finally {
+                    reissue.disabled = false;
+                }
+            }));
+            row.append(reissue);
             const b = node('button', 'Отозвать');
             b.className = 'secondary small';
             confirmClick(b, 'Отозвать ключ?', () => action(async () => {
@@ -167,6 +181,24 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
 
     // The issue form doubles as the edit form; editingAgent switches it between the two.
     let editingAgent = null;
+
+    function showIssued(result) {
+        $('securityIssued').hidden = false;
+        const {agent} = result, title = id => {
+            const chat = groups().find(g => g.id.toLowerCase() === id);
+            return chat ? `${chat.title || id} (${id})` : id;
+        };
+        $('securityKey').value = [
+            `API: ${location.origin}/v1`,
+            `Authorization: Bearer ${result.key}`,
+            `ID агента: ${agent.id}`,
+            `Права: ${agent.permissions.join(', ')}`,
+            `Чаты для чтения: ${agent.groupIds.map(title).join(', ') || 'нет'}`,
+            `Куда можно отправлять: ${agent.recipients.map(title).join(', ') || 'нет'}`,
+            ...(agent.trashChatId ? [`Чат-корзина: ${title(agent.trashChatId.toLowerCase())}`] : []),
+            'Сначала прочитай GET /help. claimToken обязателен для результата задачи. Не публикуй без моего задания. Ключ показывается только сейчас; сохрани его в своём защищённом хранилище.'
+        ].join('\n');
+    }
 
     function setEditing(agent) {
         editingAgent = agent;
@@ -216,21 +248,7 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
                 return;
             }
             const result = await api('agents', body);
-            $('securityIssued').hidden = false;
-            const {agent} = result, title = id => {
-                const chat = groups().find(g => g.id.toLowerCase() === id);
-                return chat ? `${chat.title || id} (${id})` : id;
-            };
-            $('securityKey').value = [
-                `API: ${location.origin}/v1`,
-                `Authorization: Bearer ${result.key}`,
-                `ID агента: ${agent.id}`,
-                `Права: ${agent.permissions.join(', ')}`,
-                `Чаты для чтения: ${agent.groupIds.map(title).join(', ') || 'нет'}`,
-                `Куда можно отправлять: ${agent.recipients.map(title).join(', ') || 'нет'}`,
-                ...(agent.trashChatId ? [`Чат-корзина: ${title(agent.trashChatId.toLowerCase())}`] : []),
-                'Сначала прочитай GET /help. claimToken обязателен для результата задачи. Не публикуй без моего задания. Ключ показывается только сейчас; сохрани его в своём защищённом хранилище.'
-            ].join('\n');
+            showIssued(result);
             await refresh();
         });
     };

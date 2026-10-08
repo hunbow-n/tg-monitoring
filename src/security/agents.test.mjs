@@ -1,6 +1,41 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+test('Перевыпуск сохраняет настройки и ID, отключает старый ключ и сохраняет только хэш', async () => {
+    const {createAgents} = await import('./agents.mjs');
+    const state = {};
+    let saved, now = 1000, selected = ['1', '2'];
+    const options = {state, persist: () => { saved = structuredClone(state); }, selection: () => selected, now: () => now};
+    const registry = createAgents(options);
+    const original = registry.issue({
+        name: 'Agent', permissions: ['history.read', 'messages.send', 'messages.trash'],
+        groupIds: ['1'], recipients: ['me', '@Boss'], trashChatId: '2', expiresAt: 5000
+    });
+    // A later selection change must not force the owner to rebuild the saved scope.
+    selected = [];
+    now = 2000;
+    const replacement = registry.reissue(original.agent.id);
+    assert.notEqual(replacement.key, original.key);
+    assert.deepEqual(replacement.agent, {...original.agent, updatedAt: now});
+    assert.equal(registry.list().length, 1);
+    assert.equal(registry.authenticate(original.key), null);
+    assert.equal(registry.authenticate(replacement.key).id, original.agent.id);
+    registry.authorize(replacement.agent, {operation: 'messages.send', recipient: '@Boss'});
+    assert.throws(() => registry.authorize(replacement.agent, {operation: 'history.read', groupId: '1'}));
+    assert.ok(!JSON.stringify(saved).includes(replacement.key));
+    assert.ok(!('keyHash' in replacement.agent));
+    const restored = createAgents({...options, state: saved});
+    assert.equal(restored.authenticate(original.key), null);
+    assert.equal(restored.authenticate(replacement.key).id, original.agent.id);
+    now = 5000;
+    const before = structuredClone(state);
+    assert.throws(() => registry.reissue(original.agent.id), /Срок ключа истёк/);
+    assert.deepEqual(state, before);
+    registry.revoke(original.agent.id);
+    assert.throws(() => registry.reissue(original.agent.id), /отозван/);
+    assert.throws(() => registry.reissue('missing'), /не найден/);
+});
+
 test('Agent scopes intersect owner selection; revocation and expiry stop existing principals', async () => {
     const {createAgents} = await import('./agents.mjs');
     let now = 1000;
