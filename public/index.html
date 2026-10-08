@@ -504,18 +504,18 @@
                     </form>
                     <div id="securityGrants"></div>
                 </details>
-                <details class="more">
-                    <summary>Срок хранения</summary>
-                    <p>Автоматическая очистка выключена. Можно просмотреть и удалить завершённые задачи и отправки.
-                        Посты и изображения сохраняются.</p><label>Старше дней<input id="retentionDays" type="number"
-                                                                                     min="1" max="3650"
-                                                                                     value="30"></label>
-                    <button id="retentionPreview" class="secondary">Предварительный просмотр</button>
-                    <p id="retentionResult"></p>
-                    <button id="retentionApply" class="danger" hidden>Удалить показанные записи</button>
-                </details>
             </section>
         </div>
+
+        <section id="storageBox">
+            <div class="head-row"><h2>Хранилище</h2>
+                <button id="storageRefresh" class="secondary small">Обновить</button>
+            </div>
+            <p class="muted">Сколько места на устройстве занимает каждый журнал. Перед удалением показывается, что
+                будет удалено. Активные задачи, запланированные и неопределённые отправки, связанные с постами записи
+                и картинки, на которые есть ссылки, сохраняются.</p>
+            <div id="storageList"></div>
+        </section>
 
         <section id="llmBox">
             <h2>Кто разбирает сообщения</h2>

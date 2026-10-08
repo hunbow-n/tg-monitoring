@@ -67,7 +67,7 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
         if (text !== undefined) n.textContent = text;
         return n;
     };
-    let agents = [], preview;
+    let agents = [];
     const permissions = {
         'history.read': 'Читать историю',
         'analysis.run': 'Выполнять разбор',
@@ -105,6 +105,7 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
 
     async function refresh() {
         const [registry, status, proposals] = await Promise.all([api('agents'), api('security'), api('rule-proposals')]);
+        await renderStorage();
         agents = registry.agents;
         $('protectionStatus').textContent = status.storageMode === 'protected' ? 'Файлы зашифрованы. Приёмка подписи и Keychain ещё не подтверждена.' : 'Режим разработки: файлы не зашифрованы. Другие приложения этого пользователя могут их прочитать.';
         options($('securityChats'), groups().map(g => [g.id, g.title || g.id]));
@@ -280,16 +281,69 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
             await refresh();
         });
     };
-    $('retentionPreview').onclick = () => action(async () => {
-        preview = await api('security/retention/preview', {days: Number($('retentionDays').value)});
-        $('retentionResult').textContent = `Будет удалено: задач ${preview.counts.jobs}, находок ${preview.counts.findings}, отправок ${preview.counts.outbox}. Активные записи, неопределённые отправки, посты и картинки сохраняются.`;
-        $('retentionApply').hidden = !preview.count;
-    });
-    confirmClick($('retentionApply'), 'Удалить показанные записи?', () => action(async () => {
-        await api('security/retention/apply', {version: preview.version});
-        $('retentionApply').hidden = true;
-        $('retentionResult').textContent = 'Очистка завершена.';
-    }));
+    const units = {
+        jobs: 'задач', findings: 'находок', outbox: 'отправок', posts: 'постов', tasks: 'задач подготовки',
+        media: 'картинок', audit: 'событий'
+    };
+    const size = bytes => bytes < 1024 ? bytes + ' Б' : bytes < 1048576 ? (bytes / 1024).toFixed(1) + ' КБ' : (bytes / 1048576).toFixed(1) + ' МБ';
+
+    function storageRow(j) {
+        const row = node('div'), controls = node('div'), result = node('p'), remove = node('button', 'Удалить');
+        row.className = 'content-panel';
+        controls.className = 'filters';
+        remove.className = 'danger';
+        remove.hidden = true;
+        const mode = node('select'), days = node('input'), from = node('input'), to = node('input'),
+            show = node('button', 'Показать, что удалится');
+        mode.append(new Option('Старше, дней', 'older'), new Option('За период', 'period'));
+        days.type = 'number';
+        days.min = 1;
+        days.max = 3650;
+        days.value = 30;
+        from.type = to.type = 'date';
+        show.className = 'secondary';
+        const labelled = (title, input) => {
+            const l = node('label', title);
+            l.append(input);
+            return l;
+        };
+        const daysLabel = labelled('Дней', days), fromLabel = labelled('С', from), toLabel = labelled('По', to);
+        const sync = () => {
+            daysLabel.hidden = mode.value !== 'older';
+            fromLabel.hidden = toLabel.hidden = mode.value !== 'period';
+            remove.hidden = true;
+            result.textContent = '';
+        };
+        mode.onchange = days.oninput = from.oninput = to.oninput = sync;
+        sync();
+        // Период «по» включает весь выбранный день.
+        const range = () => mode.value === 'older'
+            ? {journal: j.journal, to: Date.now() - Number(days.value) * 86400000}
+            : {journal: j.journal, from: from.value ? new Date(from.value + 'T00:00').getTime() : 0, to: to.value ? new Date(to.value + 'T00:00').getTime() + 86400000 : Date.now()};
+        let draft;
+        show.onclick = () => action(async () => {
+            const body = range();
+            const preview = await api('security/retention/preview', body);
+            draft = {...body, version: preview.version};
+            result.textContent = preview.count ? 'Будет удалено: ' + Object.entries(preview.counts).filter(([, n]) => n).map(([k, n]) => `${units[k]} ${n}`).join(', ') + '.' : 'Подходящих записей нет.';
+            remove.hidden = !preview.count;
+        });
+        confirmClick(remove, 'Удалить показанные записи?', () => action(async () => {
+            const {count} = await api('security/retention/apply', draft);
+            await renderStorage();
+            $('storageList').prepend(node('p', `${j.title}: удалено записей ${count}.`));
+        }));
+        controls.append(labelled('Очистить', mode), daysLabel, fromLabel, toLabel, show, remove);
+        row.append(node('strong', j.title), node('p', `${size(j.bytes)} · записей ${j.records} · самая старая: ${j.oldest ? new Date(j.oldest).toLocaleDateString('ru-RU') : '—'}`), controls, result);
+        return row;
+    }
+
+    async function renderStorage() {
+        const rows = await api('security/storage');
+        $('storageList').replaceChildren(...rows.map(storageRow));
+    }
+
+    $('storageRefresh').onclick = () => action(renderStorage);
     confirmClick($('ownerRevokeAll'), 'Выйти во всех браузерах?', () => action(onRevokeAll));
     $('securityRefresh').onclick = () => action(refresh);
     return {refresh, agents: () => agents};

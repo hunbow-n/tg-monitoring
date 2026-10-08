@@ -31,7 +31,7 @@ import {createContentMedia} from './content-media.mjs';
 import {createContentWorker} from './content-worker.mjs';
 import {installContentRoutes} from './content-routes.mjs';
 import {randomUUID, timingSafeEqual} from 'node:crypto';
-import {chmodSync, mkdirSync} from 'node:fs';
+import {chmodSync, mkdirSync, readdirSync, statSync, unlinkSync} from 'node:fs';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
@@ -43,7 +43,7 @@ import {AsyncLocalStorage} from 'node:async_hooks';
 import {activeDataset} from './security/migration.mjs';
 import {acquireInstance} from './security/instance-lock.mjs';
 import {createAudit} from './security/audit.mjs';
-import {applyRetention, retentionPreview} from './security/retention.mjs';
+import {applyRetention, retentionPreview, storageUsage} from './security/retention.mjs';
 import {connectHost} from './security/host-channel.mjs';
 import {createStore} from './storage.mjs';
 import {createPolicy} from './security/policy.mjs';
@@ -893,26 +893,48 @@ async function enqueueOutgoing(input) {
 const contentState = read('content.json', {});
 const persistContent = () => save('content.json', contentState);
 const contentMedia = createContentMedia(process.env.MONITOR_MEDIA_DIR, {store: store.mode === 'protected' ? store : undefined});
-let retentionDraft;
-const retentionState = () => ({jobs, findings, outbox: outgoing, content: contentState});
-app.post('/api/security/retention/preview', route(async (req, res) => {
-    const days = Number(req.body.days);
-    if (!Number.isInteger(days) || days < 1 || days > 3650) throw new Error('Срок: от 1 до 3650 дней.');
-    retentionDraft = {
-        policy: {enabled: true, days},
-        preview: retentionPreview(retentionState(), {enabled: true, days})
-    };
-    res.json(retentionDraft.preview);
-}));
-app.post('/api/security/retention/apply', route(async (req, res) => {
-    if (!retentionDraft || req.body.version !== retentionDraft.preview.version) throw new Error('Обновите предварительный просмотр.');
-    const count = applyRetention(retentionState(), retentionDraft.policy, retentionDraft.preview, () => {
+const fileSize = name => {
+    try {
+        return statSync(path.join(dir, name)).size;
+    } catch {
+        return 0;
+    }
+};
+const mediaFiles = () => readdirSync(process.env.MONITOR_MEDIA_DIR).filter(id => /^[a-f0-9-]{36}\.(png|jpg|webp)$/.test(id)).map(id => {
+    const stat = statSync(path.join(process.env.MONITOR_MEDIA_DIR, id));
+    return {id, size: stat.size, mtime: stat.mtimeMs};
+});
+const retentionState = () => ({jobs, findings, outbox: outgoing, content: contentState, audit: auditState, media: mediaFiles()});
+const persistJournal = {
+    outbox: () => save('outbox.json', outgoing),
+    jobs: () => {
         persistJobs();
         persistFindings();
-        save('outbox.json', outgoing);
+    },
+    content: persistContent,
+    media: persistAgents,
+    audit: () => save('audit.json', auditState)
+};
+app.get('/api/security/storage', (req, res) => {
+    const state = retentionState();
+    res.json(storageUsage(state, {
+        outbox: fileSize('outbox.json'),
+        jobs: fileSize('jobs.json') + fileSize('findings.json'),
+        content: fileSize('content.json'),
+        media: state.media.reduce((sum, m) => sum + m.size, 0),
+        audit: fileSize('audit.json')
+    }));
+});
+app.post('/api/security/retention/preview', route(async (req, res) => res.json(retentionPreview(retentionState(), req.body))));
+app.post('/api/security/retention/apply', route(async (req, res) => {
+    const count = applyRetention(retentionState(), req.body, req.body.version, {
+        persist: journal => persistJournal[journal](),
+        removeMedia: id => {
+            unlinkSync(contentMedia.path(id));
+            delete agentState.mediaOwners[id];
+        }
     });
-    retentionDraft = null;
-    audit({type: 'retention.applied', actorId: 'owner', result: 'ok'});
+    audit({type: 'retention.applied', actorId: 'owner', result: req.body.journal});
     res.json({count});
 }));
 const content = createContent({
