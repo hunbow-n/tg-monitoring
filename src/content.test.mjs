@@ -102,8 +102,10 @@ test('Контент: пустой результат, ошибки валида
     const {content: c} = fixture();
     const s = c.saveScenario({...scenarioInput, maxDailyRuns: 1});
     const task = c.runScenario(s.id);
-    assert.throws(() => c.runScenario(s.id), /уже выполняется/);
+    assert.throws(() => c.runScenario(s.id), /Ожидает агента с/);
+    assert.equal(task.trigger, 'owner');
     const claim = c.claim(task.id, 'agent');
+    assert.throws(() => c.runScenario(s.id), /Агент agent готовит пост с/);
     const p = c.complete(task.id, {noMaterial: true}, claim.claimToken);
     assert.equal(p.status, 'archived');
     assert.equal(p.versions.length, 0);
@@ -175,6 +177,11 @@ test('Контент: расписание использует часовую �
     assert.equal(s.nextRun, Date.parse('2026-10-07T06:00:00Z'));
     c.tick();
     assert.equal(state.tasks.length, 1);
+    assert.equal(state.tasks[0].trigger, 'schedule');
+    time(2 * 86400000);
+    c.tick();
+    assert.equal(state.tasks.length, 1);
+    assert.match(s.error, /^Запуск по расписанию 7 октября в 09:00 пропущен\. Ожидает агента с 5 октября в 09:00\./);
 });
 test('Контент: очередь проверки ограничена, перезапуск не повторяет платные задачи', () => {
     const {content: c, state} = fixture();

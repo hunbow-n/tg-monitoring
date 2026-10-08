@@ -140,6 +140,7 @@ export function createContent({state, persist, selection, enqueue, cancel, deliv
         if (post.version !== version) fail('Версия поста изменилась. Обновите пост и проверьте его снова.');
     };
     const getPost = id => find(state.posts, id);
+    const when = (at, timeZone) => new Date(at).toLocaleString('ru-RU', {timeZone, day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit'});
 
     function publicPost(post) {
         const delivery = deliveries().find(d => d.id === post.deliveryId);
@@ -246,10 +247,14 @@ export function createContent({state, persist, selection, enqueue, cancel, deliv
         return task;
     }
 
-    function runScenario(id) {
+    function runScenario(id, trigger = 'owner') {
         const scenario = find(state.scenarios, id);
         validateScenario(scenario, selection(), scenario, now());
-        if (state.tasks.some(t => t.scenarioId === id && active(t))) fail('Сценарий уже выполняется.');
+        const busy = state.tasks.find(t => t.scenarioId === id && active(t));
+        const zone = scenario.schedule?.timeZone;
+        // Приложение само агента не запускает: pending значит, что задачу ещё никто не забрал.
+        if (busy?.status === 'pending') fail(`Ожидает агента с ${when(busy.createdAt, zone)}. Агент запускается отдельно и должен сам забрать задачу; до этого или до отмены в посте новый запуск невозможен.`);
+        if (busy) fail(`Агент ${busy.agent || 'API'} готовит пост с ${when(busy.startedAt || busy.createdAt, zone)}. Дождитесь результата или отмените подготовку в посте.`);
         if (state.tasks.filter(t => t.scenarioId === id && t.createdAt > now() - 86400000).length >= scenario.maxDailyRuns) fail('Достигнут лимит запусков за 24 часа.');
         if (state.posts.filter(p => p.scenarioId === id && ['review', 'working', 'delivery_failed', 'delivery_unknown'].includes(publicPost(p).status)).length >= scenario.maxReviewPosts) fail('Очередь проверки заполнена. Разберите готовые посты.');
         const post = {
@@ -265,6 +270,7 @@ export function createContent({state, persist, selection, enqueue, cancel, deliv
         state.posts.push(post);
         return addTask(post, {
             scenarioId: id,
+            trigger,
             worker: scenario.worker,
             prompt: scenario.prompt,
             sources: scenario.sources,
@@ -346,10 +352,10 @@ export function createContent({state, persist, selection, enqueue, cancel, deliv
         }
         for (const scenario of state.scenarios) if (scenario.enabled && scenario.nextRun && now() >= scenario.nextRun) {
             try {
-                runScenario(scenario.id);
+                runScenario(scenario.id, 'schedule');
                 delete scenario.error;
             } catch (e) {
-                scenario.error = e.message;
+                scenario.error = `Запуск по расписанию ${when(scenario.nextRun, scenario.schedule.timeZone)} пропущен. ${e.message}`;
             }
             scenario.nextRun = nextContentRun(scenario.schedule, now());
             changed = true;

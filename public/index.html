@@ -234,16 +234,15 @@
             <div class="head-row"><h2>Посты</h2>
                 <div>
                     <button id="contentNew" class="secondary small">+ Черновик</button>
-                    <button id="contentScenariosToggle" class="secondary small">Сценарии подготовки</button>
                 </div>
             </div>
             <p class="muted">Нейросеть готовит посты. Вы проверяете и одобряете публикацию конкретной версии.</p>
-            <div class="filters"><label>Показать<select id="contentFilter">
+            <div class="filters"><label>Показать<select id="contentFilter" autocomplete="off">
+                <option value="all">Все</option>
                 <option value="review">На проверке</option>
                 <option value="working">В работе</option>
                 <option value="scheduled">Запланировано</option>
                 <option value="archive">Архив и опубликованные</option>
-                <option value="all">Все</option>
             </select></label><label>Поиск<input id="contentSearch" type="search"
                                                 placeholder="Заголовок или текст"></label></div>
             <div class="content-layout">
@@ -269,7 +268,7 @@
                     <span id="contentDraftInfo" role="status"></span></div>
             </form>
         </section>
-        <section id="contentScenarios" hidden>
+        <section id="contentScenarios">
             <div class="head-row"><h2>Сценарии подготовки</h2>
                 <button id="contentScenarioNew" class="secondary small">+ Сценарий</button>
             </div>

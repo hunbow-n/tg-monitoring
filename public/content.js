@@ -83,7 +83,7 @@ export function initContent({api, action, busy, toast, confirmClick, groups, age
                 renderList();
                 renderDetail();
             }, 'content-item' + (p.id === selectedId ? ' active' : ''));
-            b.append(el('small', `${names[p.status]} · версия ${p.version}`));
+            b.append(el('small', `${p.task?.status === 'pending' && p.task.worker === 'agent' ? 'Ожидает агента' : names[p.status]} · версия ${p.version}`));
             $('contentList').append(b);
         }
     }
@@ -143,7 +143,8 @@ export function initContent({api, action, busy, toast, confirmClick, groups, age
             area.append(img);
         }
         if (current) area.append(preview(current));
-        if (p.task?.status === 'pending') area.append(el('p', p.task.worker === 'agent' ? 'Ждёт внешнего агента. Подключите его через инструкцию в сценариях.' : 'Ждёт подготовки.', 'content-meta'));
+        if (p.task?.status === 'pending') area.append(el('p', p.task.worker === 'agent' ? `Ожидает агента с ${date(p.task.createdAt)}. Приложение само агента не запускает: подключите его через инструкцию в сценариях.` : 'Ждёт подготовки.', 'content-meta'));
+        if (p.task?.trigger) area.append(el('p', `Запуск: ${p.task.trigger === 'schedule' ? 'по расписанию' : 'вручную'}, ${date(p.task.createdAt)}`, 'muted'));
         if (p.task?.status === 'running') area.append(el('p', p.task.progress || 'Агент готовит пост…', 'content-meta'));
         if (p.task?.error) area.append(el('p', p.task.error, 'bad'));
         if (p.task?.warning) area.append(el('p', p.task.warning, 'muted'));
@@ -291,7 +292,6 @@ export function initContent({api, action, busy, toast, confirmClick, groups, age
         form.onsubmit = e => {
             e.preventDefault();
             action(() => busy(submit, async () => {
-                $('contentFilter').value = 'working';
                 await mutate('posts/' + p.id + '/revise', {
                     version: p.version,
                     prompt: prompt.value,
@@ -347,7 +347,6 @@ export function initContent({api, action, busy, toast, confirmClick, groups, age
             selectedId = post.id;
             location.hash = 'content/' + post.id;
             $('contentDraftEditor').hidden = true;
-            $('contentFilter').value = 'review';
             await refresh();
             renderList();
             renderDetail();
@@ -359,9 +358,6 @@ export function initContent({api, action, busy, toast, confirmClick, groups, age
         $('contentDraftEditor').hidden = true;
     };
     $('contentFilter').onchange = $('contentSearch').oninput = renderList;
-    $('contentScenariosToggle').onclick = () => {
-        $('contentScenarios').hidden = !$('contentScenarios').hidden;
-    };
     const dayNames = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
     for (const i of [1, 2, 3, 4, 5, 6, 0]) {
         const input = el('input');
@@ -422,7 +418,6 @@ export function initContent({api, action, busy, toast, confirmClick, groups, age
             row.append(button('Подготовить сейчас', async () => {
                 const t = await api('content/scenarios/' + s.id + '/run', {});
                 selectedId = t.postId;
-                $('contentFilter').value = 'working';
                 await refresh();
                 renderList();
                 renderDetail();
