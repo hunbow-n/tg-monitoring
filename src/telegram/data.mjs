@@ -31,6 +31,18 @@ export function mediaThumb(media) {
     return null;
 }
 
+// Картинка для агента: фото и картинку-файл (до 20 МБ) целиком, у остального — превью. null — показать нечего.
+export function mediaPhoto(media) {
+    const d = media?.className === 'MessageMediaDocument' && media.document;
+    if (media?.className === 'MessageMediaPhoto' && media.photo?.sizes?.length) return {full: true};
+    if (d && /^image\/(jpeg|png|webp)$/.test(d.mimeType) && Number(d.size?.toString?.() ?? d.size) <= 20 * 1048576) return {full: true};
+    const thumb = mediaThumb(media);
+    return thumb ? {thumb} : null;
+}
+
+export const imageType = b => b.subarray(0, 4).toString() === 'RIFF' && b.subarray(8, 12).toString() === 'WEBP' ? 'image/webp'
+    : b[0] === 0x89 && b.subarray(1, 4).toString() === 'PNG' ? 'image/png' : 'image/jpeg';
+
 const fmtSize = n => n >= 1048576 ? `${(n / 1048576).toFixed(1).replace('.', ',')} МБ` : `${Math.max(1, Math.round(n / 1024))} КБ`;
 const fmtDuration = sec => {
     const s = Math.round(sec || 0);

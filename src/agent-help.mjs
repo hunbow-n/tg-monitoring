@@ -33,6 +33,11 @@ GET  /v1/groups/{id}/history?hours=24&topicId=&afterId=&since=&max=500
 GET  /v1/groups/{id}/messages?limit=50&before=&topicId=
      Постраничное чтение от новых к старым. Следующая страница: before=nextBefore.
 
+GET  /v1/groups/{id}/messages/{messageId}/photo
+     Картинка из сообщения — байты image/jpeg, image/png или image/webp (сохраните в файл и откройте).
+     Фото и картинка-файл (JPEG/PNG/WebP до 20 МБ) — целиком; у видео, ссылок, документов с превью — превью.
+     Заголовок X-Photo-Variant: full или thumb. 404 — в сообщении нет ни фото, ни превью.
+
 POST /v1/analyze   {"groupId":"…","prompt":"что искать","hours":24,"topicId":0,"worker":"ollama"|"api"}
      Поручить разбор встроенной модели программы (локальная Ollama или API-ключ владельца).
      Ответ 202 с {id}. Статус и находки: GET /v1/jobs/{id} (status: pending → running → done|failed).

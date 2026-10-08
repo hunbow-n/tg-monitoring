@@ -6,7 +6,7 @@ import {clientOptions} from './telegram/options.mjs';
 import {Api, TelegramClient} from 'telegram';
 import {StringSession} from 'telegram/sessions/index.js';
 import QRCode from 'qrcode';
-import {historyParams, mediaThumb, messageRecord, pageParams, topicIdOf} from './telegram/data.mjs';
+import {historyParams, imageType, mediaPhoto, mediaThumb, messageRecord, pageParams, topicIdOf} from './telegram/data.mjs';
 import {formattingOf, toMarkdown} from './telegram/markdown.mjs';
 import {reactionInput, reactionsOf} from './telegram/reactions.mjs';
 import {dialogFolders, readableDialogs} from './telegram/folders.mjs';
@@ -781,8 +781,7 @@ app.get('/api/media/:id/:msg', route(async (req, res) => {
         thumbCache.set(key, image);
         if (thumbCache.size > 200) thumbCache.delete(thumbCache.keys().next().value);
     }
-    const webp = image.subarray(0, 4).toString() === 'RIFF' && image.subarray(8, 12).toString() === 'WEBP';
-    res.type(webp ? 'image/webp' : 'image/jpeg').send(image);
+    res.type(imageType(image)).send(image);
 }));
 
 // ---- Исходящие: один транспорт, постоянная очередь и журнал ----
@@ -1591,6 +1590,17 @@ app.post('/v1/groups/:id/topics/:topicId/move', route(async (req, res) => {
     res.json({moved, skipped: messageIds.filter(id => !found.includes(id)), deleted});
 }));
 app.get('/v1/groups/:id/messages', route(async (req, res) => res.json(await getMessages(req.params.id, req.query))));
+app.get('/v1/groups/:id/messages/:msg/photo', route(async (req, res) => {
+    const msgId = Number(req.params.msg);
+    if (!Number.isSafeInteger(msgId) || msgId < 1) throw new Error('INVALID_MESSAGE_ID');
+    const group = await allowedGroup(req.params.id);
+    const [message] = await client.getMessages(group.inputEntity, {ids: [msgId]});
+    const pick = mediaPhoto(message?.media);
+    if (!pick) return res.status(404).json({error: 'В сообщении нет фото или превью.'});
+    const image = await client.downloadMedia(message, pick.thumb ? {thumb: pick.thumb} : {});
+    if (!image?.length) return res.status(404).json({error: 'Фото не скачалось.'});
+    res.set('X-Photo-Variant', pick.full ? 'full' : 'thumb').type(imageType(image)).send(image);
+}));
 app.get('/v1/groups/:id/history', route(async (req, res) => {
     const p = historyParams(req.query);
     const {group, messages, truncated} = await collectHistory(req.params.id, p);

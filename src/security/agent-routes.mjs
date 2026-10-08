@@ -7,7 +7,7 @@ const deny = () => {
 export function operationFor(req) {
     const p = req.path, m = req.method;
     if (/^\/v1\/groups\/[^/]+\/topics(?:\/[^/]+(?:\/move)?)?$/.test(p) && m === 'POST') return 'topics.manage';
-    if (/^\/v1\/groups(?:\/[^/]+\/(?:messages|history|topics))?$/.test(p) && m === 'GET') return 'history.read';
+    if (/^\/v1\/groups(?:\/[^/]+\/(?:messages(?:\/\d+\/photo)?|history|topics))?$/.test(p) && m === 'GET') return 'history.read';
     if (p === '/v1/resolve' && m === 'GET') return 'peers.resolve';
     if (p === '/v1/messages/delete' && m === 'POST') return 'messages.delete';
     if (p === '/v1/messages/trash' && m === 'POST') return 'messages.trash';

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chunkMessages, formatMessage, parseFindings} from './analysis.mjs';
 import {adHocJob, enqueueRule, validateRule} from './jobs.mjs';
-import {historyParams, mediaInfo, mediaThumb, messageRecord} from './telegram/data.mjs';
+import {historyParams, imageType, mediaInfo, mediaPhoto, mediaThumb, messageRecord} from './telegram/data.mjs';
 import {mergeLlm, publicLlm, validateLlm} from './llm.mjs';
 
 const msg = (id, text, extra = {}) => ({
@@ -122,6 +122,19 @@ test('Включение правила начинает новую границ
     assert.ok(validateRule({enabled: true}, ['g1'], off).action.enabledAt > 1);
     const on = {...off, enabled: true};
     assert.equal(validateRule({name: 'Новое'}, ['g1'], on).action.enabledAt, 1);
+});
+
+test('Агенту фото и картинка-файл отдаются целиком, остальное — превью', () => {
+    assert.deepEqual(mediaPhoto({className: 'MessageMediaPhoto', photo: {sizes: [{type: 'x'}]}}), {full: true});
+    const doc = (mimeType, size, thumbs = []) => ({className: 'MessageMediaDocument', document: {mimeType, size, thumbs}});
+    assert.deepEqual(mediaPhoto(doc('image/png', 1000)), {full: true});
+    assert.equal(mediaPhoto(doc('image/png', 30 * 1048576)), null, 'большую картинку без превью не качаем');
+    assert.deepEqual(mediaPhoto(doc('video/mp4', 1e8, [{type: 'm'}])), {thumb: 'm'});
+    assert.equal(mediaPhoto(doc('application/pdf', 1000)), null);
+    assert.equal(mediaPhoto(null), null);
+    assert.equal(imageType(Buffer.from('\x89PNG\r\n', 'latin1')), 'image/png');
+    assert.equal(imageType(Buffer.from('RIFF\0\0\0\0WEBP')), 'image/webp');
+    assert.equal(imageType(Buffer.from([0xff, 0xd8, 0xff])), 'image/jpeg');
 });
 
 test('Вложения описываются по метаданным, превью — только уменьшенная копия', () => {
