@@ -38,7 +38,7 @@ import path from 'node:path';
 import {createOwnerAuth} from './security/owner-auth.mjs';
 import {consumePairing} from './security/pairing.mjs';
 import {createAgents} from './security/agents.mjs';
-import {authorizePost, authorizeResource, installAgentRoutes} from './security/agent-routes.mjs';
+import {authorizePost, authorizeResource, installAgentRoutes, unknownMethod} from './security/agent-routes.mjs';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {activeDataset} from './security/migration.mjs';
 import {acquireInstance} from './security/instance-lock.mjs';
@@ -1877,6 +1877,7 @@ const scheduler = setInterval(() => {
     }
     if (changed) persistJobs();
 }, 10000);
+app.use('/v1', (req, res) => res.status(404).json({error: unknownMethod}));
 app.use(express.static(path.join(root, 'public')));
 app.use((err, req, res, next) => res.status(400).json({error: 'Некорректный запрос.'}));
 const server = app.listen(port, '127.0.0.1', () => {

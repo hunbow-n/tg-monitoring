@@ -197,7 +197,7 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
             `Чаты для чтения: ${agent.groupIds.map(title).join(', ') || 'нет'}`,
             `Куда можно отправлять: ${agent.recipients.map(title).join(', ') || 'нет'}`,
             ...(agent.trashChatId ? [`Чат-корзина: ${title(agent.trashChatId.toLowerCase())}`] : []),
-            'Сначала прочитай GET /help. claimToken обязателен для результата задачи. Не публикуй без моего задания. Ключ показывается только сейчас; сохрани его в своём защищённом хранилище.'
+            'Сначала прочитай GET /v1/help. claimToken обязателен для результата задачи. Не публикуй без моего задания. Ключ показывается только сейчас; сохрани его в своём защищённом хранилище.'
         ].join('\n');
     }
 

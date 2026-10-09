@@ -118,7 +118,7 @@ export function messageRecord(message, group, topics = new Map()) {
 
 const queryNumber = query => (key, fallback, min, max) => {
     const n = query[key] === undefined || query[key] === '' ? fallback : Number(query[key]);
-    if (!Number.isSafeInteger(n) || n < min || n > max) throw new Error(`INVALID_${key.toUpperCase()}`);
+    if (!Number.isSafeInteger(n) || n < min || n > max) throw new Error(`Параметр ${key}: целое число от ${min} до ${max} (INVALID_${key.toUpperCase()}).`);
     return n;
 };
 

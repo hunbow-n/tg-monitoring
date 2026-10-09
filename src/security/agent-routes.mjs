@@ -1,8 +1,9 @@
 import {mergeProvenance} from './policy.mjs';
 
 const deny = () => {
-    throw Object.assign(new Error('Доступ агента к записи запрещён.'), {httpStatus: 403});
+    throw Object.assign(new Error('Объект не найден или назначен другому агенту.'), {httpStatus: 403});
 };
+export const unknownMethod = 'Нет такого метода API. Описание: GET /v1/help.';
 
 export function operationFor(req) {
     const p = req.path, m = req.method;
@@ -16,7 +17,8 @@ export function operationFor(req) {
     if (p === '/v1/analyze' || p.startsWith('/v1/jobs') || p === '/v1/findings') return 'analysis.run';
     if (p.startsWith('/v1/rules')) return 'rules.manage';
     if (p.startsWith('/v1/messages/') || p.startsWith('/v1/outbox')) return 'messages.send';
-    deny();
+    // Иначе опечатка в пути выглядит как отказ в правах.
+    throw Object.assign(new Error(unknownMethod), {httpStatus: 404});
 }
 
 export function installAgentRoutes({
