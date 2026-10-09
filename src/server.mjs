@@ -24,6 +24,7 @@ import {
   parseFindings
 } from './analysis.mjs';
 import {agentHelp} from './agent-help.mjs';
+import {proposalKind, ruleChanges, ruleStamp} from './rule-proposals.mjs';
 import {logError, logEvent} from './log.mjs';
 import {editOutgoing, replaceInMessage, sendOutgoing} from './telegram/send.mjs';
 import {createContent} from './content.mjs';
@@ -1445,32 +1446,123 @@ app.get('/api/llm/models', route(async (req, res) => {
 }));
 
 // ---- Правила, задачи, находки ----
-app.use('/v1/rules', (req, res, next) => {
-    if (req.method === 'GET') return next();
+const httpError = (httpStatus, message) => Object.assign(new Error(message), {httpStatus});
+// Агент не назначает исполнителя правила: это решает владелец.
+const agentRuleUpdate = (rule, input) => validateRule({...input, agentId: rule.agentId}, selection, rule);
+
+function updateRule(rule, updated, actor) {
+    if (updated.agentId) agents.authorize({id: updated.agentId}, {operation: 'analysis.run', groupId: updated.groupId});
+    rules[rules.indexOf(rule)] = updated;
+    persistJobs();
+    audit({type: 'rule.changed', actorId: actor, recipientId: updated.id, result: 'updated'});
+    return updated;
+}
+
+function setRuleEnabled(rule, enabled, actor) {
+    rule.enabled = enabled;
+    if (rule.enabled && rule.action?.enabledAt) rule.action = {...rule.action, enabledAt: Date.now()};
+    rule.nextRun = Date.now() + rule.intervalMinutes * 60000;
+    persistJobs();
+    audit({type: 'rule.changed', actorId: actor, recipientId: rule.id, result: rule.enabled ? 'enabled' : 'disabled'});
+    return rule;
+}
+
+function runRule(rule) {
+    const job = enqueueRule(rule, jobs);
+    persistJobs();
+    return {added: !!job};
+}
+
+function deleteRule(id, actor) {
+    rules = rules.filter(r => r.id !== id);
+    jobs = jobs.filter(j => j.ruleId !== id || j.status !== 'pending');
+    persistJobs();
+    audit({type: 'rule.changed', actorId: actor, recipientId: id, result: 'deleted'});
+    return {ok: true};
+}
+
+// Любое изменение правил агентом — только предложение; владелец принимает его в «Безопасности».
+function propose(req) {
+    const target = proposalKind(req.path);
+    if (!target) throw httpError(404, unknownMethod);
     const proposal = {
         id: randomUUID(),
         agentId: req.principal.id,
         path: req.path,
+        kind: target.kind,
         input: req.body,
         status: 'pending',
         createdAt: Date.now()
     };
+    if (target.kind === 'create') validateRule({...req.body, agentId: null}, selection);
+    else {
+        const rule = rules.find(r => r.id === target.ruleId);
+        if (!rule || !agents.can(req.principal, {operation: 'rules.manage', groupId: rule.groupId})) throw httpError(404, 'Правило не найдено.');
+        Object.assign(proposal, {ruleId: rule.id, ruleName: rule.name, ruleStamp: ruleStamp(rule)});
+        if (target.kind === 'update') {
+            proposal.changes = ruleChanges(rule, agentRuleUpdate(rule, req.body));
+            if (!proposal.changes.length) throw httpError(400, 'Предложение ничего не меняет в правиле.');
+        }
+        if (target.kind === 'toggle') proposal.enable = !rule.enabled;
+        if (target.kind === 'run') proposal.actionMode = rule.action?.mode || 'none';
+    }
     agentState.proposals.push(proposal);
     persistAgents();
     audit({type: 'rule.proposed', actorId: req.principal.id, recipientId: proposal.id, result: 'pending'});
-    res.status(202).json(proposal);
+    return proposal;
+}
+
+// null — предложение ещё можно принять; иначе причина, почему только отклонить.
+function staleReason(p) {
+    if ((p.kind || proposalKind(p.path)?.kind) === 'create') return null;
+    const rule = rules.find(r => r.id === (p.ruleId || proposalKind(p.path)?.ruleId));
+    if (!rule) return 'Правило уже удалено.';
+    if (!selection.includes(rule.groupId)) return 'Чат правила больше не выбран.';
+    if (p.ruleStamp !== ruleStamp(rule)) return 'Правило изменилось после предложения.';
+    return null;
+}
+
+app.use('/v1/rules', (req, res, next) => {
+    if (req.method === 'GET') return next();
+    try {
+        res.status(202).json(propose(req));
+    } catch (e) {
+        res.status(e.httpStatus || 400).json({error: e.message});
+    }
 });
+app.get('/v1/rules/proposals', (req, res) => res.json({proposals: agentState.proposals.filter(p => p.agentId === req.principal.id).slice(-100).reverse()}));
+app.get('/v1/rules/proposals/:id', (req, res) => {
+    const p = agentState.proposals.find(p => p.id === req.params.id && p.agentId === req.principal.id);
+    if (!p) return res.status(404).json({error: 'Предложение не найдено.'});
+    res.json(p);
+});
+app.get('/api/rule-proposals', (req, res) => res.json({
+    proposals: agentState.proposals.map(p => ({
+        ...p,
+        agentName: agents.list().find(a => a.id === p.agentId)?.name || null,
+        stale: p.status === 'pending' ? staleReason(p) : null
+    }))
+}));
 app.post('/api/rule-proposals/:id/accept', route(async (req, res) => {
     const p = agentState.proposals.find(p => p.id === req.params.id && p.status === 'pending');
     if (!p) throw new Error('Предложение не найдено.');
-    if (p.path !== '/') throw new Error('Изменение существующего правила требует ручной проверки в редакторе.');
-    const rule = validateRule({...p.input, agentId: null}, selection);
-    rules.push(rule);
-    p.status = 'accepted';
-    persistJobs();
+    const stale = staleReason(p);
+    if (stale) throw httpError(409, stale + ' Отклоните предложение.');
+    const kind = p.kind || proposalKind(p.path)?.kind, rule = rules.find(r => r.id === p.ruleId);
+    let result;
+    if (kind === 'create') {
+        result = validateRule({...p.input, agentId: null}, selection);
+        rules.push(result);
+        persistJobs();
+        audit({type: 'rule.changed', actorId: 'owner', recipientId: result.id, result: 'accepted'});
+    } else if (kind === 'update') result = updateRule(rule, agentRuleUpdate(rule, p.input), 'owner');
+    else if (kind === 'toggle') result = setRuleEnabled(rule, p.enable, 'owner');
+    else if (kind === 'run') result = runRule(rule);
+    else if (kind === 'delete') result = deleteRule(rule.id, 'owner');
+    else throw new Error('Неизвестное предложение.');
+    Object.assign(p, {status: 'accepted', decidedAt: Date.now()}, kind === 'run' ? {result} : {});
     persistAgents();
-    audit({type: 'rule.changed', actorId: 'owner', recipientId: rule.id, result: 'accepted'});
-    res.json(rule);
+    res.json(result);
 }));
 app.post('/api/jobs/:id/assign', route(async (req, res) => {
     const job = jobs.find(j => j.id === req.params.id);
@@ -1501,39 +1593,21 @@ app.post(['/api/rules', '/v1/rules'], route(async (req, res) => {
     res.json(rule);
 }));
 app.post(['/api/rules/:id', '/v1/rules/:id'], route(async (req, res) => {
-    const i = rules.findIndex(r => r.id === req.params.id);
-    if (i < 0) return res.sendStatus(404);
-    const updated = validateRule(req.body, selection, rules[i]);
-    if (updated.agentId) agents.authorize({id: updated.agentId}, {operation: 'analysis.run', groupId: updated.groupId});
-    rules[i] = updated;
-    persistJobs();
-    audit({type: 'rule.changed', actorId: actorOf(req), recipientId: updated.id, result: 'updated'});
-    res.json(rules[i]);
+    const rule = rules.find(r => r.id === req.params.id);
+    if (!rule) return res.sendStatus(404);
+    res.json(updateRule(rule, validateRule(req.body, selection, rule), actorOf(req)));
 }));
 app.post(['/api/rules/:id/toggle', '/v1/rules/:id/toggle'], route(async (req, res) => {
     const rule = rules.find(r => r.id === req.params.id);
     if (!rule) return res.sendStatus(404);
-    rule.enabled = !rule.enabled;
-    if (rule.enabled && rule.action?.enabledAt) rule.action = {...rule.action, enabledAt: Date.now()};
-    rule.nextRun = Date.now() + rule.intervalMinutes * 60000;
-    persistJobs();
-    audit({type: 'rule.changed', actorId: actorOf(req), recipientId: rule.id, result: rule.enabled ? 'enabled' : 'disabled'});
-    res.json(rule);
+    res.json(setRuleEnabled(rule, !rule.enabled, actorOf(req)));
 }));
 app.post(['/api/rules/:id/run', '/v1/rules/:id/run'], route(async (req, res) => {
     const rule = rules.find(r => r.id === req.params.id);
     if (!rule || !selection.includes(rule.groupId)) return res.sendStatus(404);
-    const job = enqueueRule(rule, jobs);
-    persistJobs();
-    res.json({added: !!job});
+    res.json(runRule(rule));
 }));
-app.post(['/api/rules/:id/delete', '/v1/rules/:id/delete'], route(async (req, res) => {
-    rules = rules.filter(r => r.id !== req.params.id);
-    jobs = jobs.filter(j => j.ruleId !== req.params.id || j.status !== 'pending');
-    persistJobs();
-    audit({type: 'rule.changed', actorId: actorOf(req), recipientId: req.params.id, result: 'deleted'});
-    res.json({ok: true});
-}));
+app.post(['/api/rules/:id/delete', '/v1/rules/:id/delete'], route(async (req, res) => res.json(deleteRule(req.params.id, actorOf(req)))));
 app.post('/api/analyze', route(async (req, res) => {
     if (req.body.agentId) agents.authorize({id: req.body.agentId}, {
         operation: 'analysis.run',

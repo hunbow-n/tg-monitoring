@@ -46,11 +46,11 @@ export function installAgentRoutes({
         audit({type: 'agent.reissued', actorId: 'owner', recipientId: result.agent.id, result: 'ok'});
         res.json(result);
     }));
-    app.get('/api/rule-proposals', (req, res) => res.json({proposals: state.proposals || []}));
     app.post('/api/rule-proposals/:id/reject', route(async (req, res) => {
         const p = state.proposals?.find(p => p.id === req.params.id);
         if (!p) deny();
         p.status = 'rejected';
+        p.decidedAt = Date.now();
         persist();
         res.json({ok: true});
     }));

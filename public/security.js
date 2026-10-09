@@ -159,25 +159,62 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
             $('securityGrants').append(row);
         }
         $('securityProposals').replaceChildren();
-        for (const proposal of proposals.proposals.filter(p => p.status === 'pending')) {
-            const row = node('div');
-            row.append(node('pre', JSON.stringify({
-                agentId: proposal.agentId,
-                path: proposal.path,
-                input: proposal.input
-            }, null, 2)));
-            for (const [method, title] of [['accept', 'Принять'], ['reject', 'Отклонить']]) {
-                const b = node('button', title);
-                b.className = 'secondary small';
-                confirmClick(b, title + ' предложение?', () => action(async () => {
-                    await api('rule-proposals/' + proposal.id + '/' + method, {});
-                    await refresh();
-                }));
-                row.append(b);
-            }
-            $('securityProposals').append(row);
-        }
+        for (const proposal of proposals.proposals.filter(p => p.status === 'pending')) $('securityProposals').append(proposalRow(proposal));
         return agents;
+    }
+
+    const proposalVerbs = {
+        create: 'создать правило',
+        update: 'изменить правило',
+        toggle: 'включить или выключить правило',
+        run: 'запустить правило сейчас',
+        delete: 'удалить правило'
+    };
+    const actionModes = {
+        none: 'только находки',
+        notify: 'уведомление владельцу',
+        dm: 'личное сообщение автору заявки',
+        reply: 'ответ в чат'
+    };
+    const shown = v => v === null || v === undefined ? '—' : typeof v === 'string' ? v : JSON.stringify(v);
+
+    // Карточка предложения агента: что именно изменится, чтобы не принимать вслепую.
+    function proposalRow(proposal) {
+        const row = node('div'), kind = proposal.kind || (proposal.path === '/' ? 'create' : 'update');
+        const verb = kind === 'toggle' ? (proposal.enable ? 'включить правило' : 'выключить правило') : proposalVerbs[kind] || proposal.path;
+        const name = proposal.ruleName || proposal.input?.name || '';
+        row.append(node('p', `${proposal.agentName || proposal.agentId} предлагает ${verb}${name ? ` «${name}»` : ''} · ${new Date(proposal.createdAt).toLocaleString('ru-RU')}`));
+        if (kind === 'run') {
+            const mode = node('p', 'Действие правила: ' + (actionModes[proposal.actionMode] || proposal.actionMode));
+            if (['dm', 'reply'].includes(proposal.actionMode)) mode.className = 'bad';
+            row.append(mode);
+        }
+        for (const change of proposal.changes || []) {
+            const line = node('p', `${change.field}: ${shown(change.before)} → ${shown(change.after)}`);
+            if (change.risky) line.className = 'bad';
+            row.append(line);
+        }
+        if (kind === 'create') row.append(node('pre', JSON.stringify(proposal.input, null, 2)));
+        if (proposal.stale) {
+            const note = node('p', proposal.stale + ' Принять нельзя, только отклонить.');
+            note.className = 'warn';
+            row.append(note);
+        }
+        const confirms = {
+            delete: `Удалить правило «${name}» безвозвратно?`,
+            run: ['dm', 'reply'].includes(proposal.actionMode) ? 'Запуск может отправить сообщения людям. Запустить?' : 'Запустить правило?'
+        };
+        for (const [method, title] of [['accept', 'Принять'], ['reject', 'Отклонить']]) {
+            if (method === 'accept' && proposal.stale) continue;
+            const b = node('button', title);
+            b.className = 'secondary small';
+            confirmClick(b, method === 'accept' && confirms[kind] || title + ' предложение?', () => action(async () => {
+                await api('rule-proposals/' + proposal.id + '/' + method, {});
+                await refresh();
+            }));
+            row.append(b);
+        }
+        return row;
     }
 
     // The issue form doubles as the edit form; editingAgent switches it between the two.
