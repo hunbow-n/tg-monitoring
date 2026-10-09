@@ -35,3 +35,7 @@ test-results/
 # Native build artifacts
 native/macos/.build/
 build/
+
+# Рабочие материалы агентов: черновики постов, исследования, одноразовые скрипты
+/outputs/
+/work/
