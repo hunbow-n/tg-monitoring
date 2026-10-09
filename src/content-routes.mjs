@@ -39,9 +39,11 @@ export function installContentRoutes({
         return input;
     };
     app.get('/api/content', (req, res) => res.json(content.list()));
-    app.get('/v1/content/help', (req, res) => res.type('text/markdown').send(contentHelp(base)));
+    app.get('/v1/content/help', (req, res) => res.type('text/markdown; charset=utf-8').send(contentHelp(base)));
     for (const prefix of ['/api/content', '/v1/content']) {
         app.get(prefix + '/posts', (req, res) => res.json({posts: content.list().posts.filter(p => !req.principal || canReadPost(req.principal, p))}));
+        // Агент видит только сценарии, назначенные ему: так же, как посты и задачи.
+        app.get(prefix + '/scenarios', (req, res) => res.json({scenarios: content.list().scenarios.filter(s => !req.principal || s.agentId === req.principal.id)}));
         app.get(prefix + '/posts/:id', route(async (req, res) => res.json(content.publicPost(content.getPost(req.params.id)))));
         app.post(prefix + '/posts', route(async (req, res) => res.json(content.createPost(checked({
             ...req.body,
@@ -136,4 +138,6 @@ export function installContentRoutes({
     }));
     app.post('/api/content/scenarios/:id', route(async (req, res) => res.json(content.saveScenario(req.body, req.params.id))));
     app.post('/api/content/scenarios/:id/run', route(async (req, res) => res.json(content.runScenario(req.params.id))));
+    // Право и назначение сценария агенту проверяет authorizeResource; запускать — только по поручению владельца.
+    app.post('/v1/content/scenarios/:id/run', route(async (req, res) => res.json(content.runScenario(req.params.id, 'agent'))));
 }

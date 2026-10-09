@@ -202,8 +202,19 @@ test('Локальный API закрывает секреты и не начи�
         })).status, 200);
         const contentList = await (await fetch(base + '/api/content')).json();
         const scenario = contentList.scenarios[0];
-        const task = await (await uiPost('scenarios/' + scenario.id + '/run', {})).json();
-        assert.equal((await contentPost('scenarios/' + scenario.id + '/run', {})).status, 404);
+        assert.equal((await fetch(base + '/v1/content/scenarios/' + scenario.id + '/run', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + key},
+            body: '{}'
+        })).status, 403);
+        const task = await (await contentPost('scenarios/' + scenario.id + '/run', {})).json();
+        assert.equal(task.trigger, 'agent');
+        assert.equal((await contentPost('scenarios/' + scenario.id + '/run', {})).status, 409);
+        assert.deepEqual((await (await contentGet('content/scenarios')).json()).scenarios.map(s => s.id), [scenario.id]);
+        const unknown = await contentGet('content/queue');
+        assert.equal(unknown.status, 404);
+        assert.match((await unknown.json()).error, /GET \/v1\/help/);
+        assert.equal((await contentGet('posts')).status, 404);
         const waiting = await (await contentGet('content/tasks')).json();
         assert.equal(waiting.tasks[0].id, task.id);
         const claim = await (await contentPost('tasks/' + task.id + '/claim', {agent: 'integration-test'})).json();

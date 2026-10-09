@@ -80,6 +80,15 @@ export function authorizeResource(req, {agents, content, jobs, outgoing, mediaOw
     // authorizePost denies a missing post or one assigned to another agent.
     const post = postId || task ? content.posts.find(p => p.id === (postId || task.postId)) : null;
     if (postId || task) authorizePost(principal, post, {agents, policy});
+    const scenarioId = /^\/v1\/content\/scenarios\/([^/]+)/.exec(req.path)?.[1];
+    if (scenarioId) {
+        const scenario = content.scenarios.find(s => s.id === scenarioId);
+        if (scenario?.agentId !== principal.id) deny();
+        for (const source of scenario.sources) if (source.type === 'chat') agents.authorize(principal, {
+            operation: 'history.read',
+            groupId: source.groupId
+        });
+    }
     const postsWithMedia = id => content.posts.filter(p => p.agentId === principal.id && p.versions.some(v => v.imageId === id));
     for (const id of [/^\/v1\/content\/media\/([^/]+)/.exec(req.path)?.[1], req.body?.imageId].filter(Boolean)) {
         const owned = postsWithMedia(id);

@@ -144,7 +144,7 @@ export function initContent({api, action, busy, toast, confirmClick, groups, age
         }
         if (current) area.append(preview(current));
         if (p.task?.status === 'pending') area.append(el('p', p.task.worker === 'agent' ? `Ожидает агента с ${date(p.task.createdAt)}. Приложение само агента не запускает: подключите его через инструкцию в сценариях.` : 'Ждёт подготовки.', 'content-meta'));
-        if (p.task?.trigger) area.append(el('p', `Запуск: ${p.task.trigger === 'schedule' ? 'по расписанию' : 'вручную'}, ${date(p.task.createdAt)}`, 'muted'));
+        if (p.task?.trigger) area.append(el('p', `Запуск: ${({schedule: 'по расписанию', agent: 'агентом'})[p.task.trigger] || 'вручную'}, ${date(p.task.createdAt)}`, 'muted'));
         if (p.task?.status === 'running') area.append(el('p', p.task.progress || 'Агент готовит пост…', 'content-meta'));
         if (p.task?.error) area.append(el('p', p.task.error, 'bad'));
         if (p.task?.warning) area.append(el('p', p.task.warning, 'muted'));
