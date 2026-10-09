@@ -353,6 +353,47 @@ export function initContent({api, action, busy, toast, confirmClick, groups, age
             toast('Версия сохранена');
         }), 'contentDraftInfo');
     };
+    // Разметка parseMarkdown вокруг выделения; повторное нажатие снимает обёртку. execCommand сохраняет Ctrl+Z.
+    function format(kind) {
+        const t = $('contentText');
+        let {selectionStart: s, selectionEnd: e, value: v} = t, text, from, to;
+        if (kind === 'quote') {
+            s = v.lastIndexOf('\n', s - 1) + 1;
+            e = v.indexOf('\n', e) < 0 ? v.length : v.indexOf('\n', e);
+            const lines = v.slice(s, e).split('\n'), quoted = lines.every(l => l.startsWith('>'));
+            text = lines.map(l => quoted ? l.replace(/^>!? ?/, '') : '> ' + l).join('\n');
+            [from, to] = [s, s + text.length];
+        } else if (kind === 'link') {
+            const sel = v.slice(s, e) || 'текст';
+            text = `[${sel}](https://)`;
+            [from, to] = e > s ? [s + sel.length + 3, s + text.length - 1] : [s + 1, s + 1 + sel.length];
+        } else {
+            const sel = v.slice(s, e), m = kind === '`' && sel.includes('\n') ? '```\n' : kind, close = m === '```\n' ? '\n```' : m;
+            if (v.slice(s - m.length, s) === m && v.slice(e, e + close.length) === close) {
+                [s, e, text] = [s - m.length, e + close.length, sel];
+                [from, to] = [s, s + sel.length];
+            } else {
+                text = m + sel + close;
+                [from, to] = [s + m.length, s + m.length + sel.length];
+            }
+        }
+        t.focus();
+        t.setSelectionRange(s, e);
+        if (!document.execCommand('insertText', false, text)) t.setRangeText(text);
+        t.setSelectionRange(from, to);
+    }
+
+    const hotkeys = {KeyB: '**', KeyI: '_', KeyU: '__', KeyK: 'link', 'Shift+KeyX': '~~', 'Shift+KeyP': '||', 'Shift+KeyM': '`', 'Shift+Period': 'quote'};
+    $('contentText').onkeydown = e => {
+        const kind = (e.ctrlKey || e.metaKey) && !e.altKey && hotkeys[(e.shiftKey ? 'Shift+' : '') + e.code];
+        if (!kind) return;
+        e.preventDefault();
+        format(kind);
+    };
+    $('contentFormat').onclick = e => {
+        const b = e.target.closest('[data-md]');
+        if (b) format(b.dataset.md);
+    };
     $('contentNew').onclick = () => openDraft();
     $('contentDraftClose').onclick = () => {
         $('contentDraftEditor').hidden = true;

@@ -258,8 +258,18 @@
                 <div class="grid3"><label>Заголовок<input id="contentTitle" required maxlength="200"></label><label>Канал
                     или адресат<input id="contentRecipient" required placeholder="@channel или ID"></label><label>Картинка<input
                         id="contentImageFile" type="file" accept="image/png,image/jpeg,image/webp"></label></div>
-                <label>Текст (Markdown Telegram)<textarea id="contentText" rows="10" required
-                                                          maxlength="12000"></textarea></label>
+                <label for="contentText">Текст (Markdown Telegram)</label>
+                <div id="contentFormat" class="md-bar" role="toolbar" aria-label="Форматирование">
+                    <button type="button" class="secondary small" data-md="**" title="Жирный (Ctrl+B)"><b>Ж</b></button>
+                    <button type="button" class="secondary small" data-md="_" title="Курсив (Ctrl+I)"><i>К</i></button>
+                    <button type="button" class="secondary small" data-md="__" title="Подчёркнутый (Ctrl+U)"><u>Ч</u></button>
+                    <button type="button" class="secondary small" data-md="~~" title="Зачёркнутый (Ctrl+Shift+X)"><s>З</s></button>
+                    <button type="button" class="secondary small" data-md="||" title="Спойлер (Ctrl+Shift+P)">Спойлер</button>
+                    <button type="button" class="secondary small" data-md="`" title="Код (Ctrl+Shift+M)">&lt;/&gt;</button>
+                    <button type="button" class="secondary small" data-md="link" title="Ссылка (Ctrl+K)">Ссылка</button>
+                    <button type="button" class="secondary small" data-md="quote" title="Цитата (Ctrl+Shift+.)">Цитата</button>
+                </div>
+                <textarea id="contentText" rows="10" required maxlength="12000"></textarea>
                 <label class="check"><input id="contentRemoveImage" type="checkbox"> Убрать текущую картинку</label>
                 <p class="muted">До 4096 символов без картинки, до 1024 с картинкой после применения разметки. Новый
                     файл заменяет текущую картинку.</p>
