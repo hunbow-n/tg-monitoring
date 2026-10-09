@@ -11,3 +11,13 @@ test('Справка API документирует Markdown-форматиро�
     assert.match(help, /\|\|спойлер\|\|/);
     assert.match(help, />! текст/);
 });
+
+test('Справка API описывает контент, сценарии и видимость по назначению', () => {
+    const help = agentHelp('http://localhost:7373');
+    assert.match(help, /GET  \/scenarios/);
+    assert.match(help, /POST \/posts\/\{id\}\/publish/);
+    assert.match(help, /назначил ему/);
+    assert.match(help, /POST \/scenarios\/\{id\}\/run/);
+    assert.match(help, /GET  \/v1\/rules\/proposals/);
+    assert.doesNotMatch(help, /Последние задачи всех исполнителей/);
+});
