@@ -1,6 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+test('Tokenless access follows live selection and stops immediately when disabled', async () => {
+    const {createAgents} = await import('./agents.mjs');
+    const state = {};
+    let selected = ['-100123', '42'];
+    const registry = createAgents({state, persist() {}, selection: () => selected,
+        selectedRecipients: () => selected.includes('42') ? ['me', '@Boss'] : []});
+    assert.equal(registry.authenticate(), null);
+    registry.setTokenlessAccess(true);
+    const principal = registry.authenticate();
+    assert.ok(principal);
+    for (const operation of ['history.read', 'messages.send', 'messages.delete', 'topics.manage', 'messages.trash', 'content.publish']) {
+        registry.authorize(principal, {operation, groupId: '-100123', recipient: '-100123'});
+    }
+    registry.authorize(principal, {operation: 'messages.send', recipient: '@Boss'});
+    registry.authorize(principal, {operation: 'messages.send', recipient: 'me'});
+    assert.throws(() => registry.authorize(principal, {operation: 'messages.send', recipient: '99'}));
+    assert.equal(registry.authenticate('bad-key'), null);
+    selected = ['-100999'];
+    assert.throws(() => registry.authorize(principal, {operation: 'history.read', groupId: '-100123'}));
+    assert.throws(() => registry.authorize(principal, {operation: 'messages.send', recipient: '@Boss'}));
+    registry.authorize(principal, {operation: 'messages.send', recipient: '-100999'});
+    const restored = createAgents({state: structuredClone(state), persist() {}, selection: () => selected});
+    assert.ok(restored.authenticate());
+    registry.setTokenlessAccess(false);
+    assert.equal(registry.authenticate(), null);
+    assert.throws(() => registry.authorize(principal, {operation: 'messages.send', recipient: '-100999'}));
+    assert.throws(() => registry.setTokenlessAccess('true'));
+});
+
 test('Перевыпуск сохраняет настройки и ID, отключает старый ключ и сохраняет только хэш', async () => {
     const {createAgents} = await import('./agents.mjs');
     const state = {};

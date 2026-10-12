@@ -108,6 +108,8 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
         const [registry, status, proposals] = await Promise.all([api('agents'), api('security'), api('rule-proposals')]);
         await renderStorage();
         agents = registry.agents;
+        $('securityTokenless').checked = status.tokenlessAccess;
+        $('securityTokenlessInfo').textContent = status.tokenlessAccess ? 'Включено: все операции в выбранных чатах доступны без токена.' : 'Выключено: агентам требуется токен.';
         $('protectionStatus').textContent = status.storageMode === 'protected' ? 'Файлы зашифрованы. Приёмка подписи и Keychain ещё не подтверждена.' : 'Режим разработки: файлы не зашифрованы. Другие приложения этого пользователя могут их прочитать.';
         options($('securityChats'), groups().map(g => [g.id, g.title || g.id]));
         options($('securitySendChats'), groups().map(g => [g.id, g.title || g.id]));
@@ -119,6 +121,11 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
             const row = node('div'),
                 label = node('p', `${agent.name} · ${agent.permissions.map(p => permissions[p]).join(', ')} · до ${new Date(agent.expiresAt).toLocaleDateString('ru-RU')}`);
             row.append(label, node('small', 'ID: ' + agent.id));
+            if (agent.tokenless) {
+                label.textContent = agent.name + ' · все операции в текущих выбранных чатах · отключается чекбоксом выше';
+                $('securityAgents').append(row);
+                continue;
+            }
             const edit = node('button', 'Изменить');
             edit.className = 'secondary small';
             edit.onclick = () => editAgent(agent);
@@ -383,6 +390,15 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
 
     $('storageRefresh').onclick = () => action(renderStorage);
     confirmClick($('ownerRevokeAll'), 'Выйти во всех браузерах?', () => action(onRevokeAll));
+    $('securityTokenless').onchange = () => action(async () => {
+        const checkbox = $('securityTokenless');
+        checkbox.disabled = true;
+        try {
+            await api('security/tokenless', {enabled: checkbox.checked});
+        } finally {
+            try { await refresh(); } finally { checkbox.disabled = false; }
+        }
+    });
     $('securityRefresh').onclick = () => action(refresh);
     return {refresh, agents: () => agents};
 }

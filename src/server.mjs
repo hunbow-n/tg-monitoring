@@ -122,7 +122,11 @@ const agentState = read('agents.json', {});
 agentState.mediaOwners ||= {};
 agentState.proposals ||= [];
 const persistAgents = () => save('agents.json', agentState);
-const agents = createAgents({state: agentState, persist: persistAgents, selection: () => selection});
+const agents = createAgents({state: agentState, persist: persistAgents, selection: () => selection,
+    selectedRecipients: () => selection.flatMap(id => [
+        ...(id === senderAccountId ? ['me'] : []),
+        ...(dialogs.get(id)?.entity?.username ? [dialogs.get(id).entity.username] : [])
+    ])});
 const requestContext = new AsyncLocalStorage();
 const policyState = read('policy.json', {});
 const persistPolicy = () => save('policy.json', policyState);
@@ -185,7 +189,7 @@ app.use((req, res, next) => {
     if (req.headers.origin && !origins.includes(req.headers.origin)) return res.sendStatus(403);
     if (req.headers['sec-fetch-site'] === 'cross-site') return res.sendStatus(403);
     if (req.path.startsWith('/v1/') && req.path !== '/v1/help') {
-        req.principal = agents.authenticate((req.headers.authorization || '').replace(/^Bearer /, ''));
+        req.principal = agents.authenticate(req.headers.authorization === undefined ? undefined : req.headers.authorization.replace(/^Bearer /, ''));
         if (!req.principal) return res.status(401).json({error: 'Bearer token required. Перевыпустите старый ключ.'});
     }
     if (req.path.startsWith('/api/')) {
@@ -323,7 +327,13 @@ installAgentRoutes({app, route, agents, state: agentState, persist: persistAgent
 app.get('/api/security/audit', (req, res) => res.json({events: auditState}));
 app.get('/api/security', (req, res) => res.json({
     storageMode: store.mode,
+    tokenlessAccess: agents.tokenlessEnabled(),
     grants: policyState.grants
+}));
+app.post('/api/security/tokenless', route(async (req, res) => {
+    agents.setTokenlessAccess(req.body.enabled);
+    audit({type: 'agent.tokenless', actorId: 'owner', result: req.body.enabled ? 'enabled' : 'disabled'});
+    res.json({tokenlessAccess: agents.tokenlessEnabled()});
 }));
 app.post('/api/security/grants', route(async (req, res) => {
     policy.grant(req.body);
@@ -875,6 +885,9 @@ const outbox = createOutbox({
         }
         const peerId = getPeerId(entity).toString();
         if (record.resolvedPeerId && record.resolvedPeerId !== peerId) throw new Error('RECIPIENT_CHANGED');
+        if (agents.active(record.originAgentId)?.tokenless && !record.commentChannelId) agents.authorize({id: record.originAgentId}, {
+            operation: record.agentOperation || 'messages.send', groupId: peerId
+        });
         if (!record.commentChannelId && entity.className !== 'User' && !selection.includes(peerId)) throw new Error('GROUP_NOT_ALLOWED');
         if (entity.deleted) throw new Error('RECIPIENT_DELETED');
         if (record.topicId && !entity.forum) throw new Error('GROUP_HAS_NO_TOPICS');
@@ -1087,6 +1100,7 @@ for (const prefix of ['/api', '/v1']) {
         await ensureLive();
         const entity = chatId === 'me' || chatId === senderAccountId ? await client.getMe() : await client.getEntity(chatId);
         const peerId = getPeerId(entity).toString();
+        if (req.principal?.tokenless) agents.authorize(req.principal, {operation, groupId: peerId});
         if (entity.className !== 'User' && !selection.includes(peerId)) throw new Error('GROUP_NOT_ALLOWED');
         return {entity, peerId};
     }
@@ -1180,7 +1194,7 @@ for (const prefix of ['/api', '/v1']) {
 
     // Чат-корзина из ключа (у владельца — из запроса); проверяется до каких-либо действий.
     async function trashOf(req, peerId) {
-        const trashId = req.principal ? agents.active(req.principal.id)?.trashChatId : req.body.trashChatId;
+        const trashId = req.principal && !req.principal.tokenless ? agents.active(req.principal.id)?.trashChatId : req.body.trashChatId;
         if (!trashId) throw new Error('Чат-корзина не задана: владелец выбирает её в настройках ключа.');
         if (!selection.includes(trashId)) throw Object.assign(new Error('Чат-корзина больше не выбран владельцем.'), {httpStatus: 403});
         if (trashId === peerId) throw new Error('Это и есть чат-корзина: удаляйте из неё через /v1/messages/delete.');
@@ -1651,7 +1665,7 @@ app.post('/api/findings/clear', route(async (req, res) => {
 }));
 
 // ---- API для внешних ИИ-агентов ----
-app.get('/v1/help', (req, res) => res.type('text/markdown; charset=utf-8').send(agentHelp(`http://${req.headers.host}`)));
+app.get('/v1/help', (req, res) => res.type('text/markdown; charset=utf-8').send(agentHelp(`http://${req.headers.host}`, {tokenlessAccess: agents.tokenlessEnabled()})));
 app.get('/v1/groups', route(async (req, res) => {
     if (!dialogs.size) await loadGroups();
     res.json({

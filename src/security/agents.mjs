@@ -2,15 +2,22 @@ import {createHash, randomBytes, randomUUID, timingSafeEqual} from 'node:crypto'
 import {recipientKey} from '../outbox.mjs';
 
 export const AGENT_PERMISSIONS = ['history.read', 'analysis.run', 'content.prepare', 'rules.manage', 'messages.send', 'comments.send', 'content.publish', 'topics.manage', 'messages.delete', 'messages.trash', 'peers.resolve'];
+export const TOKENLESS_AGENT_ID = 'local-tokenless';
 const hash = key => createHash('sha256').update(key).digest('hex');
 const denied = () => {
     throw Object.assign(new Error('Полномочия агента не разрешают эту операцию.'), {httpStatus: 403});
 };
 
-export function createAgents({state, persist, selection = () => [], now = Date.now}) {
+export function createAgents({state, persist, selection = () => [], selectedRecipients = () => [], now = Date.now}) {
     // Revoked keys are deleted; also drop ones revoked before that rule existed.
     state.agents = (state.agents || []).filter(a => !a.revokedAt);
-    const active = id => state.agents.find(a => a.id === id && a.expiresAt > now());
+    const tokenlessAgent = () => state.tokenlessAccess === true ? {
+        id: TOKENLESS_AGENT_ID, name: 'Локальный агент без токена', tokenless: true,
+        permissions: [...AGENT_PERMISSIONS], groupIds: [...selection()],
+        recipients: [...new Set([...selection(), ...selectedRecipients()].map(recipientKey))],
+        trashChatId: null, expiresAt: now() + 365 * 86400000
+    } : null;
+    const active = id => id === TOKENLESS_AGENT_ID ? tokenlessAgent() : state.agents.find(a => a.id === id && a.expiresAt > now());
     const publicAgent = ({keyHash, ...agent}) => agent;
 
     function scope(input) {
@@ -44,8 +51,15 @@ export function createAgents({state, persist, selection = () => [], now = Date.n
     }
 
     return {
-        active, authorize, list: () => state.agents.map(publicAgent),
+        active, authorize, list: () => [...state.agents.map(publicAgent), ...[tokenlessAgent()].filter(Boolean)],
+        tokenlessEnabled: () => state.tokenlessAccess === true,
+        setTokenlessAccess(enabled) {
+            if (typeof enabled !== 'boolean') throw new Error('enabled: true или false.');
+            state.tokenlessAccess = enabled;
+            persist();
+        },
         authenticate(key) {
+            if (key === undefined) return tokenlessAgent();
             if (typeof key !== 'string' || !/^[a-f0-9]{64}$/.test(key)) return null;
             const digest = hash(key);
             return state.agents.find(a => active(a.id) && a.keyHash.length === digest.length && timingSafeEqual(Buffer.from(a.keyHash), Buffer.from(digest))) || null;

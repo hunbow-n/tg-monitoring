@@ -452,6 +452,13 @@
                 <p id="protectionStatus"></p>
                 <button id="securityRefresh" class="secondary small">Обновить</button>
                 <button id="ownerRevokeAll" class="secondary small">Выйти во всех браузерах</button>
+                <fieldset>
+                    <legend>Доступ агентов без токена</legend>
+                    <label><input id="securityTokenless" type="checkbox">Разрешить агентам API без токена</label>
+                    <p class="muted">По умолчанию выключено. При включении любой локальный процесс получает все права в чатах, выбранных в разделе «Чаты»: чтение, отправку, удаление сообщений и управление топиками. Проверить, что агент действует по вашему поручению, без токена невозможно.</p>
+                    <p class="muted">Снятие выбора чата сразу закрывает к нему доступ. Выключение настройки возвращает требование токена. Вход владельца и настройки остаются защищены.</p>
+                    <span id="securityTokenlessInfo" role="status"></span>
+                </fieldset>
                 <details class="more"><summary>Пароль владельца</summary>
                     <form id="ownerPasswordForm">
                         <input autocomplete="username" value="AIANT Monitor" hidden>
