@@ -7,8 +7,9 @@ export const unknownMethod = 'Нет такого метода API. Описан
 
 export function operationFor(req) {
     const p = req.path, m = req.method;
+    if (/^\/v1\/groups\/[^/]+\/messages\/\d+\/comments$/.test(p) && m === 'POST') return 'comments.send';
     if (/^\/v1\/groups\/[^/]+\/topics(?:\/[^/]+(?:\/move)?)?$/.test(p) && m === 'POST') return 'topics.manage';
-    if (/^\/v1\/groups(?:\/[^/]+\/(?:messages(?:\/\d+\/photo)?|history|topics))?$/.test(p) && m === 'GET') return 'history.read';
+    if (/^\/v1\/groups(?:\/[^/]+\/(?:messages(?:\/\d+\/(?:photo|comments))?|history|topics))?$/.test(p) && m === 'GET') return 'history.read';
     if (p === '/v1/resolve' && m === 'GET') return 'peers.resolve';
     if (p === '/v1/messages/delete' && m === 'POST') return 'messages.delete';
     if (p === '/v1/messages/trash' && m === 'POST') return 'messages.trash';
@@ -16,6 +17,7 @@ export function operationFor(req) {
     if (p.startsWith('/v1/content/')) return 'content.prepare';
     if (p === '/v1/analyze' || p.startsWith('/v1/jobs') || p === '/v1/findings') return 'analysis.run';
     if (p.startsWith('/v1/rules')) return 'rules.manage';
+    if (p.startsWith('/v1/outbox') && req.principal?.permissions?.includes('comments.send') && !req.principal.permissions.includes('messages.send')) return 'comments.send';
     if (p.startsWith('/v1/messages/') || p.startsWith('/v1/outbox')) return 'messages.send';
     // Иначе опечатка в пути выглядит как отказ в правах.
     throw Object.assign(new Error(unknownMethod), {httpStatus: 404});
@@ -69,8 +71,14 @@ export function authorizePost(principal, post, {agents, policy}) {
 export function authorizeResource(req, {agents, content, jobs, outgoing, mediaOwners, policy}) {
     const principal = req.principal;
     if (!principal) return;
-    const operation = operationFor(req);
-    agents.authorize(principal, {operation});
+    let operation = operationFor(req);
+    const outgoingId = /^\/v1\/outbox\/([^/]+)/.exec(req.path)?.[1];
+    const queued = outgoingId && outgoing.find(r => r.id === outgoingId);
+    if (outgoingId) {
+        if (queued?.originAgentId !== principal.id) deny();
+        operation = queued.commentChannelId ? 'comments.send' : 'messages.send';
+    }
+    agents.authorize(principal, {operation, ...(queued?.commentChannelId ? {groupId: queued.commentChannelId} : {})});
     const group = /^\/v1\/groups\/([^/]+)\//.exec(req.path)?.[1] || req.body?.groupId;
     if (group) agents.authorize(principal, {operation, groupId: decodeURIComponent(group)});
     const postId = /^\/v1\/content\/posts\/([^/]+)/.exec(req.path)?.[1];
@@ -106,8 +114,7 @@ export function authorizeResource(req, {agents, content, jobs, outgoing, mediaOw
         if (!job || job.agentId !== principal.id) deny();
         agents.authorize(principal, {operation, groupId: job.groupId});
     }
-    const outgoingId = /^\/v1\/outbox\/([^/]+)/.exec(req.path)?.[1];
-    if (outgoingId && outgoing.find(r => r.id === outgoingId)?.originAgentId !== principal.id) deny();
+
     if (req.path.startsWith('/v1/messages/')) for (const input of (req.body?.messages || [req.body])) agents.authorize(principal, {
         operation,
         recipient: input?.recipient

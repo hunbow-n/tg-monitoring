@@ -100,3 +100,12 @@ test('Замена фрагмента сдвигает всё оформлени
     assert.throws(() => replaceInMessage(text, [], [{find: 'нет', with: 'x'}]), /не найден/);
     assert.throws(() => replaceInMessage('а а', [], [{find: 'а', with: 'б'}]), /несколько раз/);
 });
+
+
+test('Comment sends explicitly use the personal account and the discussion root', async () => {
+    let sent;
+    const client = {sendMessage: async (_peer, options) => {sent = options; return {id: 1};}};
+    await sendOutgoing(client, {}, {text: 'Comment', replyToMessageId: 100, sendAsSelf: true});
+    assert.equal(sent.replyTo, 100);
+    assert.equal(sent.sendAs.className, 'InputPeerSelf');
+});

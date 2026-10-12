@@ -74,6 +74,7 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
         'content.prepare': 'Готовить посты',
         'rules.manage': 'Предлагать правила',
         'messages.send': 'Отправлять сообщения',
+        'comments.send': 'Отправлять комментарии от моего лица',
         'content.publish': 'Публиковать посты',
         'topics.manage': 'Управлять топиками',
         'messages.delete': 'Удалять сообщения',

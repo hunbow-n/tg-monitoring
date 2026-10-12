@@ -88,6 +88,9 @@ test('Локальный API закрывает секреты и не начи�
         })).json();
         assert.equal((await fetch(base + '/v1/groups/1/history', {headers: {Authorization: 'Bearer ' + key}})).status, 403);
         assert.equal((await fetch(base + '/v1/groups/1/messages/5/photo', {headers: {Authorization: 'Bearer ' + key}})).status, 403);
+        assert.equal((await fetch(base + '/v1/groups/1/messages/5/comments', {headers: {Authorization: 'Bearer ' + key}})).status, 403);
+        assert.equal((await fetch(base + '/v1/groups/1/messages/5/comments')).status, 401);
+        assert.equal((await fetch(base + '/v1/groups/1/messages/5/comments', {method: 'POST', headers: {Authorization: 'Bearer ' + key, 'Content-Type': 'application/json'}, body: JSON.stringify({text: 'x', idempotencyKey: 'test-comment'})})).status, 403);
         // Поиск chatId — отдельное полномочие: без него перебирать username нельзя.
         assert.equal((await fetch(base + '/v1/resolve?q=durov', {headers: {Authorization: 'Bearer ' + key}})).status, 403);
         // У ключа нет messages.delete: удаление запрещено даже в разрешённом адресате.

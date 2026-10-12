@@ -1,3 +1,4 @@
+import {Api} from 'telegram';
 import {CustomFile} from 'telegram/client/uploads.js';
 import {parseMarkdown} from './markdown.mjs';
 
@@ -13,7 +14,7 @@ function formatted(record) {
 }
 
 export function sendOutgoing(client, entity, record) {
-    const thread = threadOptions(record);
+    const thread = {...threadOptions(record), ...(record.sendAsSelf ? {sendAs: new Api.InputPeerSelf()} : {})};
     const {text, formatting} = formatted(record);
     if (record.photoBytes) return client.sendFile(entity, {
         file: new CustomFile('photo' + (record.photoName || '.png'), record.photoBytes.length, '', record.photoBytes),

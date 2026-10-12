@@ -1,7 +1,7 @@
 import {createHash, randomBytes, randomUUID, timingSafeEqual} from 'node:crypto';
 import {recipientKey} from '../outbox.mjs';
 
-export const AGENT_PERMISSIONS = ['history.read', 'analysis.run', 'content.prepare', 'rules.manage', 'messages.send', 'content.publish', 'topics.manage', 'messages.delete', 'messages.trash', 'peers.resolve'];
+export const AGENT_PERMISSIONS = ['history.read', 'analysis.run', 'content.prepare', 'rules.manage', 'messages.send', 'comments.send', 'content.publish', 'topics.manage', 'messages.delete', 'messages.trash', 'peers.resolve'];
 const hash = key => createHash('sha256').update(key).digest('hex');
 const denied = () => {
     throw Object.assign(new Error('Полномочия агента не разрешают эту операцию.'), {httpStatus: 403});

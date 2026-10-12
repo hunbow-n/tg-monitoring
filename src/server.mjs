@@ -3,6 +3,7 @@ import {injectedContact, parseReview, REVIEW_SCHEMA, reviewMessages} from './rev
 import {actionCandidates, conflicts, createOutbox, recipientKey, validateSend, validateText} from './outbox.mjs';
 import {getPeerId} from 'telegram/Utils.js';
 import {clientOptions} from './telegram/options.mjs';
+import {authorizeQueuedComment, prepareComment, readComments, resolveCommentDelivery} from './telegram/comments.mjs';
 import {Api, TelegramClient} from 'telegram';
 import {StringSession} from 'telegram/sessions/index.js';
 import QRCode from 'qrcode';
@@ -842,7 +843,8 @@ const outbox = createOutbox({
     mediaValidator: validateStoredPhoto, records: outgoing, persist: () => save('outbox.json', outgoing),
     canSend: async record => {
         validateSend(record, Date.now(), validateStoredPhoto);
-        if (record.originAgentId) agents.authorize({id: record.originAgentId}, {
+        if (record.commentChannelId) authorizeQueuedComment(record, {agents, selection});
+        else if (record.originAgentId) agents.authorize({id: record.originAgentId}, {
             operation: record.agentOperation || 'messages.send',
             recipient: record.recipient
         });
@@ -858,7 +860,9 @@ const outbox = createOutbox({
     },
     resolve: async record => {
         let entity;
-        if (record.sourceGroupId && modeOf(record) !== 'notify') {
+        if (record.commentChannelId) {
+            entity = await resolveCommentDelivery({client, allowedGroup}, record);
+        } else if (record.sourceGroupId && modeOf(record) !== 'notify') {
             const source = await sourceMessage(record.sourceGroupId, record.sourceMessageId);
             if (record.sourceSenderId !== source.record.senderId || source.record.out || source.sender?.bot || source.sender?.className !== 'User') throw new Error('SOURCE_AUTHOR_CHANGED_OR_INVALID');
             entity = modeOf(record) === 'dm' ? source.sender : source.group.entity;
@@ -867,7 +871,7 @@ const outbox = createOutbox({
         }
         const peerId = getPeerId(entity).toString();
         if (record.resolvedPeerId && record.resolvedPeerId !== peerId) throw new Error('RECIPIENT_CHANGED');
-        if (entity.className !== 'User' && !selection.includes(peerId)) throw new Error('GROUP_NOT_ALLOWED');
+        if (!record.commentChannelId && entity.className !== 'User' && !selection.includes(peerId)) throw new Error('GROUP_NOT_ALLOWED');
         if (entity.deleted) throw new Error('RECIPIENT_DELETED');
         if (record.topicId && !entity.forum) throw new Error('GROUP_HAS_NO_TOPICS');
         if (record.topicId > 1) {
@@ -910,13 +914,13 @@ const outbox = createOutbox({
     },
 });
 
-async function enqueueOutgoing(input) {
+async function enqueueOutgoing(input, metadata = {}) {
     if (status.phase !== 'connected' || !senderAccountId) throw new Error('ACCOUNT_NOT_CONNECTED');
     const principal = requestContext.getStore();
     const record = outbox.enqueue({
         ...input,
         idempotencyKey: principal ? principal.id + ':' + input.idempotencyKey : input.idempotencyKey
-    }, {accountId: senderAccountId, source: 'manual', ...(principal ? {originAgentId: principal.id} : {})});
+    }, {...metadata, accountId: senderAccountId, source: 'manual', ...(principal ? {originAgentId: principal.id} : {})});
     audit({type: 'message.queued', actorId: principal?.id || 'owner', recipientId: record.recipient, result: record.id});
     return record;
 }
@@ -1050,7 +1054,7 @@ const contentTimer = setInterval(() => {
     void contentWorker.tick();
 }, 3000);
 for (const prefix of ['/api', '/v1']) {
-    app.get(prefix + '/outbox', (req, res) => res.json({messages: outgoing.filter(r => !req.principal || r.originAgentId === req.principal.id).slice(-500).reverse()}));
+    app.get(prefix + '/outbox', (req, res) => res.json({messages: outgoing.filter(r => !req.principal || (r.originAgentId === req.principal.id && agents.can(req.principal, {operation: r.commentChannelId ? 'comments.send' : 'messages.send', ...(r.commentChannelId ? {groupId: r.commentChannelId} : {})}))).slice(-500).reverse()}));
     app.get(prefix + '/outbox/:id', (req, res) => {
         const item = outgoing.find(r => r.id === req.params.id);
         if (!item) return res.sendStatus(404);
@@ -1716,6 +1720,13 @@ app.post('/v1/groups/:id/topics/:topicId/move', route(async (req, res) => {
     res.json({moved, skipped: messageIds.filter(id => !found.includes(id)), deleted});
 }));
 app.get('/v1/groups/:id/messages', route(async (req, res) => res.json(await getMessages(req.params.id, req.query))));
+app.get('/v1/groups/:id/messages/:msg/comments', route(async (req, res) => {
+    res.json(await readComments({client, allowedGroup}, req.params.id, req.params.msg, req.query));
+}));
+app.post('/v1/groups/:id/messages/:msg/comments', route(async (req, res) => {
+    const {input, metadata} = await prepareComment({client, allowedGroup}, req.params.id, req.params.msg, req.body);
+    res.status(202).json(await enqueueOutgoing(input, metadata));
+}));
 app.get('/v1/groups/:id/messages/:msg/photo', route(async (req, res) => {
     const msgId = Number(req.params.msg);
     if (!Number.isSafeInteger(msgId) || msgId < 1) throw new Error('INVALID_MESSAGE_ID');

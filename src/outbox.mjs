@@ -108,7 +108,7 @@ export function createOutbox({
         const value = validateSend(input, now(), mediaValidator);
         const existing = records.find(r => r.idempotencyKey === value.idempotencyKey);
         if (existing) {
-            if (conflicts(existing, value, input)) throw new Error('Этот idempotencyKey уже использован для другого сообщения.');
+            if (conflicts(existing, value, input) || ['commentChannelId', 'commentPostId', 'commentRootMessageId', 'sendAsSelf'].some(k => existing[k] !== metadata[k])) throw new Error('Этот idempotencyKey уже использован для другого сообщения.');
             return existing;
         }
         const record = {...value, ...metadata, id: randomUUID(), status: 'pending', createdAt: now()};
