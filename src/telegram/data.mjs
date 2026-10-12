@@ -18,7 +18,7 @@ export function senderNameOf(message) {
 }
 
 // Превью для интерфейса: только уменьшенные копии, оригиналы не скачиваются.
-const thumbOf = (sizes = []) => ['x', 'm', 'y', 's'].find(t => sizes.some(s => s.type === t)) || null;
+const thumbOf = (sizes = []) => ['x', 'm', 'y', 's'].find(t => (sizes ?? []).some(s => s.type === t)) || null;
 
 export function mediaThumb(media) {
     const c = media?.className;

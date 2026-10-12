@@ -178,3 +178,19 @@ test('Модель видит описание вложения вместе с 
     })), /\[файл: ТЗ\.pdf, 2,1 МБ\]\nСмотрите ТЗ$/);
     assert.match(formatMessage(msg(10, '', {hasMedia: true})), /\[вложение без подписи\]/);
 });
+
+test('Telegram null-превью не ломают описание голосового и других вложений', () => {
+    const voice = {className: 'MessageMediaDocument', document: {thumbs: null,
+        attributes: [{className: 'DocumentAttributeAudio', voice: true, duration: 75}]}};
+    assert.deepEqual(mediaInfo(voice), {kind: 'voice', label: 'голосовое, 1:15', thumb: false});
+    assert.equal(messageRecord({id: 1, media: voice}, {id: '123', title: 'Чат'}).media.kind, 'voice');
+    for (const media of [
+        {className: 'MessageMediaPhoto', photo: {sizes: null}},
+        {className: 'MessageMediaDocument', document: {thumbs: null}},
+        {className: 'MessageMediaWebPage', webpage: {document: {thumbs: null}}},
+        {className: 'MessageMediaWebPage', webpage: {photo: {sizes: null}}}
+    ]) {
+        assert.equal(mediaThumb(media), null);
+        assert.equal(mediaPhoto(media), null);
+    }
+});
