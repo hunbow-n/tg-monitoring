@@ -4,6 +4,7 @@ import {actionCandidates, conflicts, createOutbox, recipientKey, validateSend, v
 import {getPeerId} from 'telegram/Utils.js';
 import {clientOptions} from './telegram/options.mjs';
 import {authorizeQueuedComment, prepareComment, readComments, resolveCommentDelivery} from './telegram/comments.mjs';
+import {createVoiceReader} from './telegram/voice.mjs';
 import {Api, TelegramClient} from 'telegram';
 import {StringSession} from 'telegram/sessions/index.js';
 import QRCode from 'qrcode';
@@ -354,12 +355,15 @@ function fail(e) {
 
 const errorText = e => 'Не удалось выполнить запрос. Проверьте сеть и статус сессии. Код: ' + String(e.errorMessage || e.code || e.message || 'UNKNOWN').replace(/[^A-Za-z0-9_ .:-]/g, '').slice(0, 120);
 
+let voiceReader;
+
 async function connect() {
     if (Date.now() < cooldown) throw new Error('FLOOD_WAIT_ACTIVE');
     if (!credentials.apiId || !credentials.apiHash) throw new Error('API_CREDENTIALS_MISSING');
     if (!client) {
         client = new TelegramClient(new StringSession(read('session.json', '')), credentials.apiId, credentials.apiHash, clientOptions);
         client.setLogLevel('none');
+        voiceReader = createVoiceReader({client, allowedGroup});
         client.addEventHandler(update => {
             if (update instanceof Api.UpdateLoginToken) void tick();
         });
@@ -1726,6 +1730,17 @@ app.get('/v1/groups/:id/messages/:msg/comments', route(async (req, res) => {
 app.post('/v1/groups/:id/messages/:msg/comments', route(async (req, res) => {
     const {input, metadata} = await prepareComment({client, allowedGroup}, req.params.id, req.params.msg, req.body);
     res.status(202).json(await enqueueOutgoing(input, metadata));
+}));
+app.get('/v1/groups/:id/messages/:msg/voice', route(async (req, res) => {
+    await allowedGroup(req.params.id);
+    const {bytes, mimeType, fileName} = await voiceReader.download(req.params.id, req.params.msg);
+    res.set('Cache-Control', 'no-store').set('Content-Disposition', `attachment; filename="${fileName}"`).type(mimeType).send(bytes);
+}));
+app.post('/v1/groups/:id/messages/:msg/transcription', route(async (req, res) => {
+    await allowedGroup(req.params.id);
+    const result = await voiceReader.transcribe(req.params.id, req.params.msg);
+    if (result.status === 'pending') res.set('Retry-After', '3');
+    res.set('Cache-Control', 'no-store').status(result.status === 'pending' ? 202 : 200).json(result);
 }));
 app.get('/v1/groups/:id/messages/:msg/photo', route(async (req, res) => {
     const msgId = Number(req.params.msg);

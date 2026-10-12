@@ -226,3 +226,16 @@ Monitor запускается после входа пользователя в
 Логи: `private/monitor.stdout.log`, `private/monitor.stderr.log`.
 Не запускайте второй экземпляр вручную на том же порту. Для локального ИИ Ollama также должна
 запускаться автоматически; её служба настраивается отдельно. При выключенном Mac мониторинг не идёт.
+
+### Голосовые через API
+
+Существующее право `history.read` и доступ к чату позволяют скачать голосовое:
+`GET /v1/groups/{chatId}/messages/{messageId}/voice` (до 20 МБ).
+Расшифровку выполняет Telegram по запросу
+`POST /v1/groups/{chatId}/messages/{messageId}/transcription` без тела.
+При HTTP 202 повторите запрос через время из `Retry-After`; HTTP 200 и `status: "done"`
+означают готовый текст. Результат содержит `text`, строковый `transcriptionId` и, если Telegram
+их прислал, остаток бесплатной квоты `trialRemainsNum` и время её сброса `trialRemainsUntilDate`.
+Без Premium действуют ограничения бесплатной квоты и длительности; ошибки возвращаются
+с кодами Telegram и пояснением. Аудио и расшифровки не сохраняются на диск.
+Полное описание: `GET /v1/help`. [Документация Telegram](https://core.telegram.org/api/transcribe).

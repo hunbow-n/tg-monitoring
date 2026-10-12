@@ -115,6 +115,25 @@ GET  /v1/groups/{id}/messages/{messageId}/photo
      Фото и картинка-файл (JPEG/PNG/WebP до 20 МБ) — целиком; у видео, ссылок, документов с превью — превью.
      Заголовок X-Photo-Variant: full или thumb. 404 — в сообщении нет ни фото, ни превью.
 
+GET  /v1/groups/{id}/messages/{messageId}/voice
+     Скачать исходное голосовое (до 20 МБ). Ответ — байты audio/ogg для Ogg, иначе application/octet-stream.
+     Content-Disposition содержит безопасное имя файла. Нужны history.read и доступ к чату.
+     404 — сообщение отсутствует или не голосовое, 413 — файл больше 20 МБ.
+
+POST /v1/groups/{id}/messages/{messageId}/transcription
+     Запросить встроенную расшифровку Telegram. Тело не требуется; нужны history.read и доступ к чату.
+     Ответ: {status: "pending"|"done", text, transcriptionId (строка), trialRemainsNum?, trialRemainsUntilDate?}.
+     202 + Retry-After: 3 — ещё распознаётся; text может быть промежуточным. Повторите тот же POST через 3 сек.
+     200 + status=done — готово. Обновления Telegram дополняют результат в памяти процесса;
+     повторные запросы используют его до 15 минут. Если обновление потеряно, через 30 сек запрос повторяется в Telegram.
+     Расшифровки на диск не сохраняются. После перезапуска повторный POST снова обращается к Telegram.
+     trialRemainsNum — остаток бесплатной квоты, trialRemainsUntilDate — unix-время её сброса в секундах.
+     Распознавание выполняет Telegram: отдельный сервис или API-ключ не нужен. Текст может содержать ошибки.
+     403 PREMIUM_ACCOUNT_REQUIRED — требуется Premium или бесплатная квота;
+     400 MSG_VOICE_TOO_LONG / TRANSCRIPTION_FAILED — ограничение длительности / ошибка распознавания;
+     429 FLOOD_WAIT_N — повторите запрос через N секунд. Не запускайте массовую расшифровку без поручения владельца.
+     Метод не отправляет сообщения и не помечает чат прочитанным.
+
 POST /v1/analyze   {"groupId":"…","prompt":"что искать","hours":24,"topicId":0,"worker":"ollama"|"api"}
      Поручить разбор встроенной модели программы (локальная Ollama или API-ключ владельца).
      Ответ 202 с {id}. Статус и находки: GET /v1/jobs/{id} (status: pending → running → done|failed).

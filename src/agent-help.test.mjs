@@ -21,3 +21,12 @@ test('Справка API описывает контент, сценарии и 
     assert.match(help, /GET  \/v1\/rules\/proposals/);
     assert.doesNotMatch(help, /Последние задачи всех исполнителей/);
 });
+
+test('Справка объясняет голосовые, pending и ограничения Telegram', () => {
+    const help = agentHelp('http://localhost:7373');
+    assert.match(help, /GET  \/v1\/groups\/\{id\}\/messages\/\{messageId\}\/voice/);
+    assert.match(help, /POST \/v1\/groups\/\{id\}\/messages\/\{messageId\}\/transcription/);
+    assert.match(help, /Retry-After: 3/);
+    assert.match(help, /PREMIUM_ACCOUNT_REQUIRED/);
+    assert.match(help, /history.read/);
+});
