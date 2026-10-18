@@ -121,6 +121,37 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
             const row = node('div'),
                 label = node('p', `${agent.name} · ${agent.permissions.map(p => permissions[p]).join(', ')} · до ${new Date(agent.expiresAt).toLocaleDateString('ru-RU')}`);
             row.append(label, node('small', 'ID: ' + agent.id));
+            const resume = node('button', 'Инструкция для нового чата');
+            resume.className = 'secondary small';
+            const instructions = node('div');
+            instructions.hidden = true;
+            const prompt = node('textarea'), promptLabel = node('label', 'Инструкция без ключа');
+            prompt.readOnly = true;
+            prompt.rows = 6;
+            prompt.value = [
+                `Работай с AIANT Monitor через API: ${location.origin}/v1.`,
+                `Сначала прочитай GET ${location.origin}/v1/help — описание доступно без токена. Твой ID: ${agent.id}.`,
+                agent.tokenless
+                    ? 'Для этого агента владелец включил доступ без токена. Не передавай Authorization.'
+                    : 'Используй ранее выданный ключ этого агента из своего защищённого хранилища в заголовке Authorization: Bearer <ключ>. Если ключ недоступен или API отвечает 401, сообщи об этом владельцу.',
+                'Выполняй только назначенную работу; публикация и отправка — только по прямому поручению владельца.'
+            ].join('\n');
+            promptLabel.append(prompt);
+            const copy = node('button', 'Скопировать инструкцию'), copied = node('span');
+            copy.className = 'secondary small';
+            copied.setAttribute('role', 'status');
+            copy.onclick = () => action(async () => {
+                copied.textContent = '';
+                await navigator.clipboard.writeText(prompt.value);
+                copied.textContent = 'Скопировано.';
+            });
+            instructions.append(promptLabel, copy, copied);
+            resume.setAttribute('aria-expanded', 'false');
+            resume.onclick = () => {
+                instructions.hidden = !instructions.hidden;
+                resume.setAttribute('aria-expanded', String(!instructions.hidden));
+            };
+            row.append(resume, instructions);
             if (agent.tokenless) {
                 label.textContent = agent.name + ' · все операции в текущих выбранных чатах · отключается чекбоксом выше';
                 $('securityAgents').append(row);
