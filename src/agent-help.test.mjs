@@ -18,6 +18,9 @@ test('Справка API описывает контент, сценарии и 
     assert.match(help, /POST \/posts\/\{id\}\/publish/);
     assert.match(help, /назначил ему/);
     assert.match(help, /POST \/scenarios\/\{id\}\/run/);
+    assert.match(help, /POST \/scenarios — создать сценарий только по прямой просьбе владельца/);
+    assert.match(help, /POST \/scenarios\/\{id\} — изменить/);
+    assert.doesNotMatch(help, /Менять сценарии может только владелец/);
     assert.match(help, /GET  \/v1\/rules\/proposals/);
     assert.doesNotMatch(help, /Последние задачи всех исполнителей/);
 });

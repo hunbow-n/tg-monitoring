@@ -17,8 +17,18 @@ POST /posts — создать черновик: {title, recipient, text, imageI
 POST /posts/{id}/revise — заказать доработку внешним агентом: {version, prompt, worker: "agent", scope: "all"|"text"|"image"}.
 GET  /scenarios — назначенные сценарии: {scenarios: [{id, name, prompt, sources, recipient, worker, image,
      lookbackHours, maxDailyRuns, maxReviewPosts, schedule: {time, timeZone, days: [0=вс…6=сб]} | null,
-     enabled, nextRun (unix ms), error}]}. Менять сценарии может только владелец.
+     enabled, nextRun (unix ms), error}]}.
      error — почему пропущен запуск по расписанию.
+POST /scenarios — создать сценарий только по прямой просьбе владельца: {name, prompt, recipient,
+     sources?: [{type: "chat", groupId}|{type: "url", url}|{type: "project", description}],
+     image?: "none"|"agent"|"api", imageModel?, model?, lookbackHours?, maxDailyRuns?, maxReviewPosts?,
+     maxOutputTokens?, schedule?: {time: "HH:MM", timeZone, days: [0=вс…6=сб]} | null, enabled?: boolean}.
+     Требуется «Готовить посты». Сценарий назначается тебе; worker всегда "agent".
+     Чаты требуют history.read и доступа к groupId. По умолчанию расписание отсутствует, enabled=false.
+POST /scenarios/{id} — изменить назначенный тебе сценарий только по прямой просьбе владельца.
+     Принимает те же поля; передавай только изменения, остальные поля сохраняются. Ответ — сохранённый сценарий.
+     Нельзя менять agentId или выбирать worker="api"/"ollama"; такие изменения и чужие сценарии дают 403.
+     Расписание, enabled и источники меняй только в пределах поручения владельца. Сохранение не публикует пост.
 POST /scenarios/{id}/run — запустить назначенный сценарий сейчас, только по прямой просьбе владельца.
      Создаёт пост и задачу (ответ — задача, trigger: "agent"); дальше её забирают через /tasks как обычно.
      409 — сценарий уже ждёт или готовит пост, исчерпан лимит запусков за сутки или заполнена очередь проверки.

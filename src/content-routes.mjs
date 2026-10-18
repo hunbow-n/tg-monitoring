@@ -116,6 +116,22 @@ export function installContentRoutes({
         return res.json(content.saveScenario(req.body));
     }));
     app.post('/api/content/scenarios/:id', route(async (req, res) => res.json(content.saveScenario(req.body, req.params.id))));
+    // Назначение существующего сценария проверено authorizeResource до вызова маршрута.
+    const saveAgentScenario = (req, res) => {
+        const previous = req.params.id ? content.state.scenarios.find(s => s.id === req.params.id) : null;
+        const input = {...previous, ...req.body};
+        if ((input.worker && input.worker !== 'agent') || (Object.hasOwn(req.body, 'agentId') && req.body.agentId !== req.principal.id)) {
+            throw Object.assign(new Error('Агент может сохранять сценарии только для себя с исполнителем agent.'), {httpStatus: 403});
+        }
+        input.worker = 'agent';
+        input.agentId = req.principal.id;
+        for (const source of Array.isArray(input.sources) ? input.sources : []) if (source?.type === 'chat') agents.authorize(req.principal, {
+            operation: 'history.read', groupId: source.groupId
+        });
+        res.json(content.saveScenario(input, req.params.id));
+    };
+    app.post('/v1/content/scenarios', route(saveAgentScenario));
+    app.post('/v1/content/scenarios/:id', route(saveAgentScenario));
     app.post('/api/content/scenarios/:id/run', route(async (req, res) => res.json(content.runScenario(req.params.id))));
     // Право и назначение сценария агенту проверяет authorizeResource; запускать — только по поручению владельца.
     app.post('/v1/content/scenarios/:id/run', route(async (req, res) => res.json(content.runScenario(req.params.id, 'agent'))));

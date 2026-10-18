@@ -210,6 +210,31 @@ test('Локальный API закрывает секреты и не начи�
         })).status, 200);
         const contentList = await (await fetch(base + '/api/content')).json();
         const scenario = contentList.scenarios[0];
+        const scenarioInput = {name: 'Создан агентом', prompt: 'Подготовь обзор', recipient: 'my_channel', sources: [{type: 'url', url: 'https://example.com'}]};
+        const createdResponse = await contentPost('scenarios', scenarioInput);
+        assert.equal(createdResponse.status, 200);
+        const createdScenario = await createdResponse.json();
+        assert.equal(createdScenario.agentId, contentAgent.id);
+        assert.equal(createdScenario.worker, 'agent');
+        const editedResponse = await contentPost('scenarios/' + scenario.id, {prompt: 'Новое задание'});
+        assert.equal(editedResponse.status, 200);
+        const editedScenario = await editedResponse.json();
+        assert.equal(editedScenario.prompt, 'Новое задание');
+        assert.equal(editedScenario.name, scenario.name);
+        assert.deepEqual(editedScenario.sources, scenario.sources);
+        for (const input of [{worker: 'api'}, {worker: 'ollama'}, {agentId: contentAgent.id + '-other'}, {agentId: null}, {sources: [{type: 'chat', groupId: 'manual'}]}]) {
+            assert.equal((await contentPost('scenarios/' + scenario.id, input)).status, 403);
+        }
+        assert.equal((await contentPost('scenarios', {...scenarioInput, worker: 'api'})).status, 403);
+        assert.equal((await contentPost('scenarios', {...scenarioInput, agentId: 'other'})).status, 403);
+        assert.equal((await contentPost('scenarios', {...scenarioInput, sources: [{type: 'chat', groupId: 'manual'}]})).status, 403);
+        const ownerScenario = await (await uiPost('scenarios', {...scenarioInput, name: 'Только владельцу'})).json();
+        assert.equal((await contentPost('scenarios/' + ownerScenario.id, {prompt: 'Чужое задание'})).status, 403);
+        assert.equal((await fetch(base + '/v1/content/scenarios', {method: 'POST', headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + key}, body: JSON.stringify(scenarioInput)})).status, 403);
+        assert.equal((await nativeFetch(base + '/v1/content/scenarios', {method: 'POST', headers: {'Content-Type': 'application/json', Authorization: 'Bearer invalid'}, body: JSON.stringify(scenarioInput)})).status, 401);
+        const afterEdits = await (await fetch(base + '/api/content')).json();
+        assert.equal(afterEdits.scenarios.find(s => s.id === scenario.id).prompt, 'Новое задание');
+        assert.equal(afterEdits.scenarios.find(s => s.id === ownerScenario.id).prompt, scenarioInput.prompt);
         assert.equal((await fetch(base + '/v1/content/scenarios/' + scenario.id + '/run', {
             method: 'POST',
             headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + key},
@@ -218,7 +243,7 @@ test('Локальный API закрывает секреты и не начи�
         const task = await (await contentPost('scenarios/' + scenario.id + '/run', {})).json();
         assert.equal(task.trigger, 'agent');
         assert.equal((await contentPost('scenarios/' + scenario.id + '/run', {})).status, 409);
-        assert.deepEqual((await (await contentGet('content/scenarios')).json()).scenarios.map(s => s.id), [scenario.id]);
+        assert.deepEqual((await (await contentGet('content/scenarios')).json()).scenarios.map(s => s.id), [scenario.id, createdScenario.id]);
         const unknown = await contentGet('content/queue');
         assert.equal(unknown.status, 404);
         assert.match((await unknown.json()).error, /GET \/v1\/help/);
