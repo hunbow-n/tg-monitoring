@@ -68,6 +68,7 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
         return n;
     };
     let agents = [];
+    const vkHint = 'ВКонтакте: раздел «ВКонтакте» в /v1/help — что можно и нельзя с группой. Новые комментарии и сообщения опрашивай через /v1/vk/events.';
     const permissions = {
         'history.read': 'Читать историю',
         'analysis.run': 'Выполнять разбор',
@@ -137,7 +138,8 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
                 agent.tokenless
                     ? 'Для этого агента владелец включил доступ без токена. Не передавай Authorization.'
                     : 'Используй ранее выданный ключ этого агента из своего защищённого хранилища в заголовке Authorization: Bearer <ключ>. Если ключ недоступен или API отвечает 401, сообщи об этом владельцу.',
-                'Выполняй только назначенную работу; публикация и отправка — только по прямому поручению владельца.'
+                'Выполняй только назначенную работу; публикация и отправка — только по прямому поручению владельца.',
+                ...(agent.permissions.some(p => p.startsWith('vk.')) ? [vkHint] : [])
             ].join('\n');
             promptLabel.append(prompt);
             const copy = node('button', 'Скопировать инструкцию'), copied = node('span');
@@ -276,7 +278,8 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
             `Чаты для чтения: ${agent.groupIds.map(title).join(', ') || 'нет'}`,
             `Куда можно отправлять: ${agent.recipients.map(title).join(', ') || 'нет'}`,
             ...(agent.trashChatId ? [`Чат-корзина: ${title(agent.trashChatId.toLowerCase())}`] : []),
-            'Сначала прочитай GET /v1/help. claimToken обязателен для результата задачи. Не публикуй без моего задания. Ключ показывается только сейчас; сохрани его в своём защищённом хранилище.'
+            'Сначала прочитай GET /v1/help. claimToken обязателен для результата задачи. Не публикуй без моего задания. Ключ показывается только сейчас; сохрани его в своём защищённом хранилище.',
+            ...(agent.permissions.some(p => p.startsWith('vk.')) ? [vkHint] : [])
         ].join('\n');
     }
 
