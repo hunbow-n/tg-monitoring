@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createVk, parsePhotoId, parseTime, randomIdFor} from './service.mjs';
+import {createVk, parsePhotoId, parseTime, randomIdFor, VK_MEDIA_HOST} from './service.mjs';
 import {encodeParams} from './api.mjs';
 import {vkOperation} from './routes.mjs';
 import {operationFor} from '../security/agent-routes.mjs';
@@ -115,6 +115,8 @@ test('Без права на стену пост не отправляется �
 test('Разбор ссылок, времени и параметров VK', () => {
     assert.equal(parsePhotoId('https://vk.ru/photo-91340598_416217572?rev=1'), 'photo-91340598_416217572');
     assert.equal(parsePhotoId('https://vk.ru/albums-91340598'), null);
+    for (const host of ['sun9-65.vkuserphoto.ru', 'sun9-1.userapi.com']) assert.ok(VK_MEDIA_HOST.test(host), host);
+    for (const host of ['vkuserphoto.ru.evil.example', 'evilvk.ru']) assert.ok(!VK_MEDIA_HOST.test(host), host);
     assert.equal(parseTime(undefined), null);
     assert.equal(parseTime('2026-11-01T10:00:00+03:00', Date.parse('2026-10-27T00:00:00Z')), Date.parse('2026-11-01T07:00:00Z'));
     assert.throws(() => parseTime('2026-11-01T10:00', 0), /часовым поясом/);

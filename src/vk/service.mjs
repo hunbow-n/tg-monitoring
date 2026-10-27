@@ -6,6 +6,8 @@ import {enableLongPoll, eventRecord, pollOnce} from './longpoll.mjs';
 // Удалять/править посты, читать стену и загружать новые фото на стену или в альбом VK этим ключом не даёт.
 export const VK_LIMITS = {text: 16000, photos: 10, comment: 4000, message: 4000, events: 1000, posts: 500, library: 500};
 const PHOTO_ID = /^photo(-?\d+)_(\d+)$/;
+// Домены, с которых VK отдаёт картинки (в 2026 — в том числе vkuserphoto.ru).
+export const VK_MEDIA_HOST = /(^|\.)(userapi\.com|vk\.com|vk\.ru|vkuser\.net|vkuserphoto\.ru|vk-cdn\.net)$/;
 const httpError = (httpStatus, message) => Object.assign(new Error(message), {httpStatus});
 
 export function parsePhotoId(value) {
@@ -288,7 +290,7 @@ export function createVk({state, persist, vk, envToken = () => null, log = () =>
             const photo = state.photos.find(p => p.id === id);
             if (!photo?.url) throw httpError(404, 'Картинки нет или VK не прислал её адрес (фото добавлено ссылкой).');
             const url = new URL(photo.url);
-            if (url.protocol !== 'https:' || !/(^|\.)(userapi\.com|vk\.com|vk\.ru|vkuser\.net|vk-cdn\.net)$/.test(url.hostname)) throw httpError(400, 'Неожиданный адрес картинки.');
+            if (url.protocol !== 'https:' || !VK_MEDIA_HOST.test(url.hostname)) throw httpError(400, 'Неожиданный адрес картинки.');
             const response = await fetchImpl(url, {signal: AbortSignal.timeout(30000)});
             if (!response.ok) throw httpError(502, 'VK не отдал картинку: HTTP ' + response.status);
             const bytes = Buffer.from(await response.arrayBuffer());
