@@ -1,5 +1,6 @@
 import {sourceSections} from './source-sections.mjs';
 import {initContent} from './content.js';
+import {initVk} from './vk.js';
 import {initSecurity, ownerSession, signedOut} from './security.js';
 
 const $ = id => document.getElementById(id);
@@ -149,7 +150,7 @@ function changed(name, data) {
 }
 
 // ---- Вкладки и первые шаги ----
-const TABS = ['findings', 'rules', 'chats', 'content', 'outgoing', 'tools', 'settings'];
+const TABS = ['findings', 'rules', 'chats', 'content', 'vk', 'outgoing', 'tools', 'settings'];
 const ALIASES = {connection: 'settings', agents: 'settings', llmBox: 'settings', read: 'chats'};
 let activeTab = '';
 
@@ -1157,9 +1158,11 @@ async function init() {
     setInterval(() => {
         // Фоновый опрос молчит при ошибках: недоступность сервера видна в шапке.
         if (document.hidden || !token) return;
-        for (const load of [loadRules, loadFindings, loadOutbox, loadContent]) load().catch(() => {
+    const loadVk = initVk({api, action, busy, toast});
+        for (const load of [loadRules, loadFindings, loadOutbox, loadContent, loadVk]) load().catch(() => {
         });
     }, 5000);
 }
 
 init();
+    await action(loadVk);

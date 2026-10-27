@@ -21,6 +21,7 @@
         <a href="#rules" data-tab="rules">Правила</a>
         <a href="#chats" data-tab="chats">Чаты</a>
         <a href="#content" data-tab="content">Контент <span id="contentBadge" class="badge" hidden></span></a>
+        <a href="#vk" data-tab="vk">ВКонтакте <span id="vkBadge" class="badge" hidden></span></a>
         <a href="#outgoing" data-tab="outgoing">Отправка</a>
         <a href="#tools" data-tab="tools">Сервис</a>
         <a href="#settings" data-tab="settings">Настройки</a>
@@ -351,6 +352,65 @@
     </div>
 
     <!-- ===== Отправка ===== -->
+    <div class="tab" data-tab="vk">
+        <section id="vkConnection">
+            <div class="head-row"><h2>Сообщество ВКонтакте</h2>
+                <button id="vkRefresh" class="secondary small">Обновить</button>
+            </div>
+            <p id="vkStatus" class="muted">Загрузка…</p>
+            <form id="vkConnectForm">
+                <label>Ключ доступа сообщества<input id="vkToken" type="password" autocomplete="off"
+                                                    placeholder="vk1.a.…"></label>
+                <p class="muted">Группа → Управление → Дополнительно → Работа с API → «Создать ключ», отметить все права.
+                    Ключ можно задать и в .env (VK_COMMUNITY_TOKEN) — тогда поле оставьте пустым. Ключ хранится только
+                    на этом компьютере и в браузер не возвращается.</p>
+                <div class="actions">
+                    <button id="vkConnect">Подключить</button>
+                    <button id="vkDisconnect" type="button" class="secondary" hidden>Отключить</button>
+                    <span id="vkConnectInfo" role="status"></span></div>
+            </form>
+            <details class="more">
+                <summary>Что умеет ключ сообщества</summary>
+                <p class="muted">Можно: посты сразу и по расписанию (отложенные записи выпускает сам VK), фото из альбома
+                    группы, комментарии от имени группы, переписка в сообщениях сообщества, события (новые сообщения,
+                    комментарии, фото). Нельзя: удалять и редактировать посты, загружать новые картинки через API —
+                    VK даёт это только пользовательскому ключу. Новые картинки загружайте в альбом группы обычным
+                    способом: они сами появятся в библиотеке. Удалить или поправить пост — в интерфейсе VK.</p>
+            </details>
+        </section>
+        <section id="vkComposer" hidden>
+            <h2>Новый пост</h2>
+            <form id="vkPostForm">
+                <label>Текст<textarea id="vkPostText" rows="8" required maxlength="16000"></textarea></label>
+                <label>Опубликовать<input id="vkPostAt" type="datetime-local"></label>
+                <p class="muted">Пустая дата — сразу. С датой пост попадёт в «Отложенные записи» группы.</p>
+                <p>Картинки: <span id="vkPostPhotos" class="muted">не выбраны — отметьте в библиотеке ниже (до 10)</span></p>
+                <div class="actions">
+                    <button id="vkPostSubmit">Опубликовать</button>
+                    <span id="vkPostInfo" role="status"></span></div>
+            </form>
+        </section>
+        <section id="vkLibrary" hidden>
+            <div class="head-row"><h2>Библиотека картинок</h2></div>
+            <p class="muted">Фото из альбомов группы. Новые добавляются сами, пока программа запущена. Старые фото можно
+                добавить ссылкой.</p>
+            <form id="vkPhotoForm" class="filters">
+                <label>Ссылка на фото<input id="vkPhotoLink" placeholder="https://vk.ru/photo-…"></label>
+                <label>Заметка<input id="vkPhotoNote" maxlength="500" placeholder="что на фото"></label>
+                <button class="secondary">Добавить</button><span id="vkPhotoInfo" role="status"></span>
+            </form>
+            <div id="vkPhotos" class="vk-photos"></div>
+        </section>
+        <section id="vkPostsBox" hidden>
+            <h2>Посты из Monitor</h2>
+            <div id="vkPosts"></div>
+        </section>
+        <section id="vkEventsBox" hidden>
+            <h2>События группы</h2>
+            <p class="muted">Комментарии и сообщения, пока программа запущена. Ответ уходит от имени группы.</p>
+            <div id="vkEvents"></div>
+        </section>
+    </div>
     <div class="tab" data-tab="outgoing">
         <section>
             <h2>Сообщение от вашего аккаунта</h2>

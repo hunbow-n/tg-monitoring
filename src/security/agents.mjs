@@ -1,7 +1,7 @@
 import {createHash, randomBytes, randomUUID, timingSafeEqual} from 'node:crypto';
 import {recipientKey} from '../outbox.mjs';
 
-export const AGENT_PERMISSIONS = ['history.read', 'analysis.run', 'content.prepare', 'rules.manage', 'messages.send', 'comments.send', 'content.publish', 'topics.manage', 'messages.delete', 'messages.trash', 'peers.resolve'];
+export const AGENT_PERMISSIONS = ['history.read', 'analysis.run', 'content.prepare', 'rules.manage', 'messages.send', 'comments.send', 'content.publish', 'topics.manage', 'messages.delete', 'messages.trash', 'peers.resolve', 'vk.read', 'vk.publish', 'vk.messages'];
 export const TOKENLESS_AGENT_ID = 'local-tokenless';
 const hash = key => createHash('sha256').update(key).digest('hex');
 const denied = () => {

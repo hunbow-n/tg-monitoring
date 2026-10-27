@@ -79,7 +79,10 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
         'topics.manage': 'Управлять топиками',
         'messages.delete': 'Удалять сообщения',
         'messages.trash': 'Удалять в корзину',
-        'peers.resolve': 'Искать chatId'
+        'peers.resolve': 'Искать chatId',
+        'vk.read': 'ВК: читать события и библиотеку',
+        'vk.publish': 'ВК: публиковать посты и комментарии',
+        'vk.messages': 'ВК: переписка от имени группы'
     };
     for (const [value, title] of Object.entries(permissions)) {
         const l = node('label', title), input = node('input');

@@ -50,6 +50,9 @@ import {applyRetention, retentionPreview, storageUsage} from './security/retenti
 import {connectHost} from './security/host-channel.mjs';
 import {createStore} from './storage.mjs';
 import {createPolicy} from './security/policy.mjs';
+import {createVkClient} from './vk/api.mjs';
+import {createVk} from './vk/service.mjs';
+import {installVkRoutes} from './vk/routes.mjs';
 
 // Корень проекта: .env, private/ и public/ лежат уровнем выше src/.
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -1066,6 +1069,19 @@ installContentRoutes({
         return {...input, imageId: task.generatedImageId};
     }
 });
+// ВКонтакте: ключ сообщества из .env (VK_COMMUNITY_TOKEN) или из интерфейса; хранится только в private.
+const vkState = read('vk.json', {});
+const vkEnvToken = () => protectedMode ? null : (process.env.VK_COMMUNITY_TOKEN || '').trim() || null;
+const vkService = createVk({
+    state: vkState, persist: () => save('vk.json', vkState), vk: createVkClient(),
+    envToken: vkEnvToken, log: logError
+});
+installVkRoutes({
+    app, route, vk: vkService, audit,
+    readsMessages: req => !req.principal || agents.can(req.principal, {operation: 'vk.messages'})
+});
+if (vkEnvToken() && !vkState.community) vkService.connect().then(() => vkService.start(), e => logError('vk connect', e));
+else vkService.start();
 const contentTimer = setInterval(() => {
     content.tick();
     void contentWorker.tick();
@@ -2015,3 +2031,4 @@ async function stop() {
 
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
+    vkService.stop();

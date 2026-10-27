@@ -1117,3 +1117,24 @@ a.button {
     gap: 6px;
     margin-top: 6px;
 }
+
+/* ВКонтакте: библиотека картинок сеткой */
+.vk-photos {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 12px;
+}
+
+.vk-photo img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+    border-radius: 6px;
+    margin-bottom: 6px;
+}
+
+.vk-photo small {
+    display: block;
+    overflow-wrap: anywhere;
+}
