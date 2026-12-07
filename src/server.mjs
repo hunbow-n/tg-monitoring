@@ -288,6 +288,10 @@ app.post('/api/auth/revoke-all', (req, res) => {
     res.clearCookie('monitor_owner', {path: '/'});
     res.json({ok: true});
 });
+app.get('/v1/status', (req, res) => {
+    if (!req.principal || req.principal.tokenless) return res.sendStatus(401);
+    res.json({telegramConnected: status.phase === 'connected'});
+});
 app.use((req, res, next) => {
     if (!req.principal) return next();
     try {
@@ -321,7 +325,10 @@ const route = fn => async (req, res) => {
         const message = describe(e);
         // Отказы по ключу/входу (401/403) — ожидаемые, остальное пишем.
         if (![401, 403].includes(e.httpStatus)) logError(`${req.method} ${req.path} → ${e.httpStatus || 400}`, e);
-        if (!res.headersSent) res.status(e.httpStatus || 400).json({error: message});
+        if (!res.headersSent) res.status(e.httpStatus || 400).json({
+            error: message,
+            ...(e.message === 'ACCOUNT_NOT_CONNECTED' && {code: e.message})
+        });
     } finally {
         clearTimeout(slow);
     }
@@ -1802,7 +1809,9 @@ app.post('/v1/analyze', route(async (req, res) => {
 app.get('/v1/jobs', (req, res) => {
     const all = req.query.status === 'all';
     res.json({
-        jobs: jobs.filter(j => selection.includes(j.groupId) && j.agentId === req.principal.id && (all || (j.status === 'pending' && effectiveWorker(j) === 'agent'))).slice(-100).map(j => ({
+        jobs: jobs.filter(j => selection.includes(j.groupId) && j.agentId === req.principal.id &&
+            agents.can(req.principal, {operation: 'analysis.run', groupId: j.groupId}) &&
+            (all || (j.status === 'pending' && effectiveWorker(j) === 'agent'))).slice(-100).map(j => ({
             ...publicJob(j),
             prompt: j.prompt
         }))
