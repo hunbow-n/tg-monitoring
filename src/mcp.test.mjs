@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {chmod, mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {createServer} from 'node:http';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import test from 'node:test';
+import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
+
+test('Read-only MCP communicates with Monitor over stdio', {skip: process.platform === 'win32'}, async t => {
+    const dir = await mkdtemp(join(tmpdir(), 'monitor-mcp-test-'));
+    t.after(() => rm(dir, {recursive: true, force: true}));
+    const keyFile = join(dir, 'key');
+    const key = 'a'.repeat(64);
+    let acceptedKey = key;
+    const history = {messages: [{id: 17, text: 'Тестовое сообщение'}], lastMessageId: 17};
+    const routes = new Map([
+        ['/v1/status', {telegramConnected: false}],
+        ['/v1/groups', {groups: [{id: '-100123'}]}],
+        ['/v1/groups/-100123/history?hours=24&max=100', history],
+        ['/v1/jobs?status=all', {jobs: [{id: 'assigned-job'}]}]
+    ]);
+    const api = createServer((req, res) => {
+        const data = routes.get(req.url);
+        if (req.headers.authorization !== `Bearer ${acceptedKey}`) res.writeHead(401).end();
+        else if (data === undefined) res.writeHead(403).end();
+        else res.writeHead(200, {'Content-Type': 'application/json'}).end(JSON.stringify(data));
+    }).listen(0, '127.0.0.1');
+    t.after(() => api.close());
+    await once(api, 'listening');
+    const client = new Client({name: 'monitor-test', version: '0.1.0'});
+    t.after(() => client.close());
+    await client.connect(new StdioClientTransport({
+        command: process.execPath,
+        args: [join(import.meta.dirname, 'mcp.mjs')],
+        env: {MONITOR_MCP_KEY_FILE: keyFile, MONITOR_MCP_PORT: String(api.address().port)}
+    }));
+    const {tools} = await client.listTools();
+    assert.deepEqual(tools.map(tool => tool.name).sort(), ['list_chats', 'list_jobs', 'monitor_status', 'read_history']);
+    const call = async (name, args, isError = false) => {
+        const result = await client.callTool({name, arguments: args});
+        assert.equal(result.isError, isError);
+        return JSON.parse(result.content[0].text);
+    };
+    assert.deepEqual(await call('monitor_status', {}, true), {status: 'key_file_invalid'});
+    await writeFile(keyFile, key, {mode: 0o600});
+    assert.deepEqual(await call('monitor_status', {}), {status: 'telegram_disconnected'});
+    routes.set('/v1/status', {telegramConnected: true});
+    assert.deepEqual(await call('monitor_status', {}), {status: 'ok'});
+    assert.deepEqual(await call('list_chats', {}), {groups: [{id: '-100123'}]});
+    assert.deepEqual(await call('list_jobs', {}), {jobs: [{id: 'assigned-job'}]});
+    assert.deepEqual(await call('read_history', {chatId: '-100123'}), history);
+    assert.deepEqual(await call('read_history', {chatId: '-100999'}, true), {status: 'access_denied'});
+    acceptedKey = 'b'.repeat(64);
+    assert.deepEqual(await call('list_jobs', {}, true), {status: 'key_rejected'});
+    await writeFile(keyFile, acceptedKey);
+    assert.deepEqual(await call('monitor_status', {}), {status: 'ok'});
+    await chmod(keyFile, 0o644);
+    assert.deepEqual(await call('monitor_status', {}, true), {status: 'key_file_invalid'});
+    await chmod(keyFile, 0o600);
+    api.closeAllConnections();
+    await new Promise(resolve => api.close(resolve));
+    assert.deepEqual(await call('monitor_status', {}, true), {status: 'api_unavailable'});
+});
