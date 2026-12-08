@@ -27,6 +27,7 @@ export function createAgents({state, persist, selection = () => [], selectedReci
         if (!Number.isSafeInteger(input.expiresAt) || input.expiresAt <= now() || input.expiresAt > now() + 366 * 86400000) throw new Error('Срок ключа: не позднее года.');
         const recipients = input.recipients || [];
         if (!Array.isArray(recipients) || recipients.some(r => !recipientKey(r))) throw new Error('Некорректные адресаты.');
+        if (input.sendMode !== undefined && !['deny', 'ask', 'allow'].includes(input.sendMode)) throw new Error('Некорректный режим отправки.');
         // Корзина задаётся владельцем в ключе: агент не выбирает, куда уносить удалённое.
         const trashChatId = input.trashChatId || null;
         if (trashChatId !== null && !selection().includes(trashChatId)) throw new Error('Чат-корзина должен быть среди выбранных чатов.');
@@ -37,6 +38,7 @@ export function createAgents({state, persist, selection = () => [], selectedReci
             permissions: [...new Set(input.permissions)],
             groupIds: [...new Set(input.groupIds)],
             recipients: [...new Set(recipients.map(recipientKey))],
+            sendMode: input.sendMode ?? 'allow',
             expiresAt: input.expiresAt
         };
     }
@@ -75,7 +77,7 @@ export function createAgents({state, persist, selection = () => [], selectedReci
         update(id, input) {
             const agent = state.agents.find(a => a.id === id);
             if (!agent) throw new Error('Агент не найден или ключ отозван.');
-            Object.assign(agent, scope(input), {updatedAt: now()});
+            Object.assign(agent, scope({sendMode: agent.sendMode, ...input}), {updatedAt: now()});
             persist();
             return publicAgent(agent);
         },

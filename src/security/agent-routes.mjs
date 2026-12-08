@@ -5,6 +5,7 @@ const deny = () => {
     throw Object.assign(new Error('Объект не найден или назначен другому агенту.'), {httpStatus: 403});
 };
 export const unknownMethod = 'Нет такого метода API. Описание: GET /v1/help.';
+export const deliveryOperation = record => record.agentOperation || (record.commentChannelId ? 'comments.send' : 'messages.send');
 
 export function operationFor(req) {
     const p = req.path, m = req.method;
@@ -81,9 +82,9 @@ export function authorizeResource(req, {agents, content, jobs, outgoing, mediaOw
     const queued = outgoingId && outgoing.find(r => r.id === outgoingId);
     if (outgoingId) {
         if (queued?.originAgentId !== principal.id) deny();
-        operation = queued.commentChannelId ? 'comments.send' : 'messages.send';
+        operation = deliveryOperation(queued);
     }
-    agents.authorize(principal, {operation, ...(queued?.commentChannelId ? {groupId: queued.commentChannelId} : {})});
+    agents.authorize(principal, {operation, groupId: queued?.commentChannelId || queued?.deletion?.groupId});
     const group = /^\/v1\/groups\/([^/]+)\//.exec(req.path)?.[1] || req.body?.groupId;
     if (group) agents.authorize(principal, {operation, groupId: decodeURIComponent(group)});
     const postId = /^\/v1\/content\/posts\/([^/]+)/.exec(req.path)?.[1];

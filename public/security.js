@@ -300,6 +300,7 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
         const chatIds = groups().map(g => g.id.toLowerCase());
         for (const option of $('securitySendChats').options) option.selected = agent.recipients.includes(option.value.toLowerCase());
         $('securityRecipients').value = agent.recipients.filter(r => !chatIds.includes(r)).join(', ');
+        $('securitySendMode').value = agent.sendMode || 'allow';
         $('securityTrashChat').value = agent.trashChatId || '';
         $('securityDays').value = Math.min(365, Math.max(1, Math.ceil((agent.expiresAt - Date.now()) / 86400000)));
         setEditing(agent);
@@ -319,6 +320,7 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
                 permissions: [...$('securityPermissions').querySelectorAll('input:checked')].map(i => i.value),
                 groupIds: selected($('securityChats')),
                 recipients: [...selected($('securitySendChats')), ...$('securityRecipients').value.split(/[\n,]/).map(s => s.trim()).filter(Boolean)],
+                sendMode: $('securitySendMode').value,
                 trashChatId: $('securityTrashChat').value || null,
                 expiresAt: Date.now() + Number($('securityDays').value) * 86400000
             };

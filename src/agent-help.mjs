@@ -10,7 +10,8 @@ function contentSection(base) {
 
 GET  /posts — назначенные посты, новые сначала: {posts: [{id, title, recipient, version, versions, status, task, delivery, scenarioId}]}.
      status: working — готовится; review — ждёт проверки владельца; scheduled — в очереди на отправку;
-     sending; published — отправлен; delivery_failed; delivery_unknown; archived; failed — подготовка не удалась.
+     awaiting_approval — требуется решение владельца; sending; published — отправлен; delivery_failed;
+     delivery_unknown; archived; failed — подготовка не удалась.
      delivery: {status, sendAt, error, link, messageId} — запись очереди отправки или null.
 GET  /posts/{id} — конкретный пост.
 POST /posts — создать черновик: {title, recipient, text, imageId?, sources: [{title, url}]}.
@@ -42,6 +43,7 @@ POST /tasks/{id}/fail — {claimToken, error} при ошибке подгото
      Невзятая задача ждёт 7 дней, взятая без результата через час считается проваленной.
 POST /media — {base64: "..."} PNG/JPEG/WebP до 20 МБ; возвращает imageId. GET /media/{imageId} — прочитать картинку.
 POST /posts/{id}/publish — {version, sendAt?} поставить текущую версию в очередь отправки recipient поста.
+     При режиме ask пост получит awaiting_approval до решения владельца в журнале отправки. При deny публикация запрещена.
      Нужно отдельное полномочие «Публиковать посты» и recipient в адресатах ключа. Вызывайте только по прямому поручению владельца:
      обычно результат остаётся на проверке. Повторный вызов возвращает уже созданную отправку.
 
@@ -219,11 +221,18 @@ POST /v1/messages/send
      Для ссылки разрешены только http/https; упоминания, кастомные эмодзи и даты требуют отдельных Telegram ID.
      me — Избранное. Можно писать только адресатам и чатам для отправки, которые владелец указал в ключе (для чата recipient = его id из /v1/groups).
      Возвращает 202 и запись очереди, а НЕ подтверждение доставки.
+     Режим отправки ключа: deny запрещает прямую отправку; ask принимает одно обычное текстовое сообщение
+     без времени, вложений, разметки, темы и ответа. В ask запись получает awaiting_approval и approvalExpiresAt (Unix ms).
+     Владелец решает в журнале отправки. Отказ или истечение срока дают cancelled с approvalDecision.
      Повтор той же операции: тот же idempotencyKey. При изменении содержимого с тем же ключом — ошибка.
      POST /v1/messages/batch {"messages":[...такие же объекты...]}, максимум 100 адресатов за запрос.
+     Пакетный метод доступен только в режиме allow.
 GET /v1/outbox — последние 500 отправок этого ключа, GET /v1/outbox/{id} — конкретная запись.
      Отправки владельца и других агентов здесь не видны; статус публикации поста — в поле delivery поста (/v1/content/posts).
-     status: pending, sending, sent, failed, unknown, cancelled. Только sent подтверждает ответ Telegram.
+     status: awaiting_approval, pending, sending, sent, failed, unknown, cancelled. Только sent подтверждает ответ Telegram.
+     Режим ask для delete, trash, copy с original=trash и move с deleteOriginals=true возвращает HTTP 202
+     и запрос на решение владельца. Если удалять нечего, маршрут сохраняет обычный ответ.
+     Для запроса удаления sent означает завершённую попытку; фактический результат указан в outcome.
      unknown — результат неясен; НЕ повторяйте автоматически с новым ключом.
 POST /v1/outbox/{id}/cancel — отменить pending.
 POST /v1/messages/copy  {"chatId":"me","messageId":123,"replace":[{"find":"2025","with":"2026"}],"original":"trash"}

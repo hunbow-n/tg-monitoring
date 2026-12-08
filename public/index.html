@@ -441,6 +441,7 @@
                 <h2>Журнал отправки</h2>
                 <label>Статус<select id="outboxFilter">
                     <option value="">Все</option>
+                    <option value="awaiting_approval">На подтверждении</option>
                     <option value="pending">Ожидает</option>
                     <option value="sent">Отправлено</option>
                     <option value="failed">Ошибка</option>
@@ -558,6 +559,11 @@
                         <label>Чаты для отправки<select id="securitySendChats" multiple></select></label>
                         <label>Другие адресаты отправки (username или ID, через запятую)<textarea id="securityRecipients"
                                                                                            rows="2"></textarea></label>
+                        <label>Отправка, публикация и удаление агентом<select id="securitySendMode">
+                            <option value="ask" selected>Спрашивать владельца</option>
+                            <option value="deny">Запретить</option>
+                            <option value="allow">Разрешить</option>
+                        </select></label>
                         <label>Чат-корзина для «Удалять в корзину» (удалённое пересылается сюда)<select id="securityTrashChat"></select></label>
                         <label>Срок в днях<input id="securityDays" type="number" min="1" max="365" value="30" required></label>
                         <button id="securityAgentSubmit">Выдать ключ</button>

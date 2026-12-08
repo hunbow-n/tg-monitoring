@@ -936,6 +936,13 @@ small {
     overflow: auto;
 }
 
+.approval-image {
+    display: block;
+    max-width: min(100%, 360px);
+    max-height: 240px;
+    object-fit: contain;
+}
+
 .finding {
     border-left: 4px solid var(--line);
 }

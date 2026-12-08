@@ -93,13 +93,14 @@ export const conflicts = (existing, value, input) =>
 
 export function createOutbox({
                                  records, persist, resolve, deliver, canSend = async () => {
-    }, now = Date.now, mediaValidator, log = () => {
+    }, now = Date.now, mediaValidator, onApproval = () => {}, onPreDeliveryFailure = () => {}, log = () => {
     }
                              }) {
     // A process may die after Telegram accepted the send but before local persistence.
     for (const r of records) if (r.status === 'sending') {
         r.status = 'unknown';
-        r.error = 'Процесс остановился во время отправки. Проверьте Telegram; автоматического повтора нет.';
+        r.error = r.deletion ? 'Процесс остановился во время удаления. Проверьте результат в Telegram.'
+            : 'Процесс остановился во время отправки. Проверьте Telegram; автоматического повтора нет.';
     }
     persist();
     let working = false, nextSendAt = 0;
@@ -111,10 +112,22 @@ export function createOutbox({
             if (conflicts(existing, value, input) || ['commentChannelId', 'commentPostId', 'commentRootMessageId', 'sendAsSelf'].some(k => existing[k] !== metadata[k])) throw new Error('Этот idempotencyKey уже использован для другого сообщения.');
             return existing;
         }
-        const record = {...value, ...metadata, id: randomUUID(), status: 'pending', createdAt: now()};
+        return append({...value, ...metadata});
+    }
+
+    function append(input) {
+        const record = {...input, id: randomUUID(),
+            status: input.approvalExpiresAt ? 'awaiting_approval' : 'pending', createdAt: now()};
         records.push(record);
         persist();
         return record;
+    }
+
+    function enqueueDeletion(input) {
+        const existing = records.find(r => r.originAgentId === input.originAgentId && r.accountId === input.accountId &&
+            r.deletion && JSON.stringify(r.deletion) === JSON.stringify(input.deletion) &&
+            ['awaiting_approval', 'pending', 'sending', 'unknown'].includes(r.status));
+        return existing || append({...input, sendAt: now()});
     }
 
     function cancel(id) {
@@ -124,6 +137,35 @@ export function createOutbox({
         record.status = 'cancelled';
         record.completedAt = now();
         persist();
+        return record;
+    }
+
+    function settleApproval(record, decision) {
+        const at = now();
+        Object.assign(record, {
+            approvalDecision: decision, approvalDecidedAt: at,
+            status: decision === 'approved' ? 'pending' : 'cancelled'
+        });
+        if (decision !== 'approved') record.completedAt = at;
+        persist();
+        onApproval(record);
+    }
+
+    function expireApprovals() {
+        for (const record of records) {
+            if (record.status === 'awaiting_approval' && record.approvalExpiresAt <= now()) settleApproval(record, 'expired');
+        }
+    }
+
+    function decideApproval(id, approved, authorize = () => {}) {
+        const record = records.find(r => r.id === id);
+        if (!record || record.status !== 'awaiting_approval') throw Object.assign(new Error('Запрос больше не ожидает решения.'), {httpStatus: 409});
+        if (record.approvalExpiresAt <= now()) {
+            settleApproval(record, 'expired');
+            throw Object.assign(new Error('Срок подтверждения истёк.'), {httpStatus: 409});
+        }
+        if (approved) authorize(record);
+        settleApproval(record, approved ? 'approved' : 'rejected');
         return record;
     }
 
@@ -139,6 +181,7 @@ export function createOutbox({
             // A cancellation can arrive while the peer lookup is in flight.
             if (record.status !== 'pending') return;
             await canSend(record);
+            if (record.status !== 'pending') return;
             record.status = 'sending';
             record.startedAt = now();
             persist();
@@ -147,6 +190,7 @@ export function createOutbox({
                 record.status = 'sent';
                 record.messageId = result.id;
                 record.telegramDate = result.date;
+                if (result.outcome) record.outcome = result.outcome;
                 record.completedAt = now();
                 record.link = result.link || null;
                 persist();
@@ -165,6 +209,7 @@ export function createOutbox({
                 record.error = String(e.message).slice(0, 300);
                 record.completedAt = now();
                 persist();
+                onPreDeliveryFailure(record);
                 log('outbox ' + record.id + ' failed', e);
             }
         } finally {
@@ -173,7 +218,7 @@ export function createOutbox({
         }
     }
 
-    return {enqueue, cancel, tick};
+    return {enqueue, enqueueDeletion, cancel, tick, decideApproval, expireApprovals};
 }
 
 export function actionCandidates({action, findings, messages, afterId = 0, since = 0, selfId, now = Date.now()}) {

@@ -1012,6 +1012,7 @@ $('sendForm').onsubmit = e => {
     }, 'sendInfo');
 };
 const OUTBOX_STATUS = {
+    awaiting_approval: 'на подтверждении',
     pending: 'ожидает',
     sending: 'отправляется',
     sent: 'отправлено',
@@ -1019,6 +1020,8 @@ const OUTBOX_STATUS = {
     unknown: 'неизвестно — проверьте Telegram',
     cancelled: 'отменено'
 };
+const DELETION_LABELS = {delete: 'Удаление сообщений', trash: 'Перенос в корзину',
+    copy: 'Копирование с переносом оригинала в корзину', move: 'Перенос в тему с удалением оригиналов'};
 let outbox = [];
 const outboxSender = m => m.ruleId ? 'правило «' + (rules.find(r => r.id === m.ruleId)?.name || m.ruleId) + '»'
     : m.originAgentId ? 'агент ' + (securityController?.agents().find(a => a.id === m.originAgentId)?.name || m.originAgentId)
@@ -1035,9 +1038,39 @@ function renderOutbox() {
     }
     for (const m of list) {
         const row = el('div', 'card'), head = el('div', 'card-head');
-        head.append(el('span', 'status ' + m.status, OUTBOX_STATUS[m.status] || m.status), el('strong', null, m.recipientName || recipientName(m.recipient)), el('span', 'muted', fmtMs(m.sendAt)));
+        const completed = m.deletion && m.status === 'sent' ? 'выполнено' : OUTBOX_STATUS[m.status];
+        head.append(el('span', 'status ' + m.status, completed || m.status), el('strong', null, m.recipientName || recipientName(m.recipient)), el('span', 'muted', fmtMs(m.sendAt)));
         const where = [m.topicId && topicLabel(m.resolvedPeerId || m.recipient, m.topicId), m.replyToMessageId && 'ответ на #' + m.replyToMessageId, m.messageId && 'сообщение #' + m.messageId].filter(Boolean);
-        row.append(head, el('p', 'muted', ['Отправитель: ' + outboxSender(m), ...where].join(' · ')), el('p', 'prompt', m.text));
+        row.append(head, el('p', 'muted', [(m.deletion ? 'Инициатор: ' : 'Отправитель: ') + outboxSender(m), ...where].join(' · ')));
+        if (m.deletion) {
+            const {kind, target} = m.deletion;
+            const details = [DELETION_LABELS[kind], 'ID сообщений: ' + target.messageIds.join(', ')];
+            if (target.trashId) details.push('Корзина: ' + target.trashId);
+            if (target.source) details.push('Добавить в корзину сообщение об источнике');
+            if (target.topic) details.push('Тема назначения: #' + target.topic);
+            if (kind === 'delete') details.push(target.revoke ? 'Удалить для всех' : 'Удалить только для этого аккаунта');
+            row.append(el('p', 'prompt', details.join('\n')));
+            if (target.text !== undefined) row.append(el('p', 'muted', 'Текст копии'), el('p', 'prompt', target.text));
+            if (m.outcome?.notMoved?.length) row.append(el('p', 'bad', 'Не перенесены: ' + m.outcome.notMoved.join(', ')));
+            if (m.outcome?.original?.error) row.append(el('p', 'bad', m.outcome.original.error));
+            if (kind === 'move' && m.outcome?.deleted === false) row.append(el('p', 'bad', 'Оригиналы остались на месте.'));
+        } else {
+            if (m.contentPostId && m.approvalExpiresAt) row.append(el('p', 'muted', 'Публикация · версия ' + m.contentVersion));
+            row.append(el('p', 'prompt', m.text));
+        }
+        if (m.approvalImageId) {
+            const image = el('img', 'approval-image');
+            image.src = '/api/content/media/' + encodeURIComponent(m.approvalImageId);
+            image.alt = 'Изображение публикации';
+            image.loading = 'lazy';
+            row.append(image);
+        }
+        if (m.approvalExpiresAt) {
+            row.append(el('p', 'muted', `Аккаунт Telegram: ${m.accountName || ''} (${m.accountId}) · Адресат: ${m.resolvedPeerId}`));
+            if (m.status === 'awaiting_approval') row.append(el('p', 'muted', 'Подтвердить до ' + fmtMs(m.approvalExpiresAt)));
+            if (m.approvalDecision === 'expired') row.append(el('p', 'muted', 'Срок подтверждения истёк.'));
+            if (m.approvalDecision === 'rejected') row.append(el('p', 'muted', m.deletion || m.contentPostId ? 'Владелец отклонил запрос.' : 'Владелец отклонил отправку.'));
+        }
         if (m.error) row.append(el('p', 'bad', m.error));
         const actions = el('div', 'actions');
         if (m.link) {
@@ -1061,6 +1094,22 @@ function renderOutbox() {
                 await loadOutbox();
             });
             actions.append(b);
+        }
+        if (m.status === 'awaiting_approval') {
+            const approve = el('button', 'small', m.deletion ? 'Подтвердить удаление' : m.contentPostId ? 'Подтвердить публикацию' : 'Подтвердить отправку');
+            const reject = el('button', 'secondary small', 'Отклонить');
+            const decide = approved => action(async () => {
+                approve.disabled = reject.disabled = true;
+                try {
+                    await api(`outbox/${m.id}/approval`, {approved});
+                } finally {
+                    approve.disabled = reject.disabled = false;
+                    await loadOutbox();
+                }
+            });
+            approve.onclick = () => decide(true);
+            reject.onclick = () => decide(false);
+            actions.append(approve, reject);
         }
         if (actions.childNodes.length) row.append(actions);
         $('outboxList').append(row);
