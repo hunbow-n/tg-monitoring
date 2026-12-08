@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {createServer, request} from 'node:http';
 import {once} from 'node:events';
-import {mkdtempSync, rmSync} from 'node:fs';
+import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {issuePairing} from './security/pairing.mjs';
@@ -12,6 +12,11 @@ test('Локальный API закрывает секреты и не начи�
     const port = 17373, base = `http://127.0.0.1:${port}`;
     // Отдельная пустая папка: тест не должен видеть настоящую сессию и подключаться к Telegram.
     const privateDir = mkdtempSync(path.join(tmpdir(), 'aiant-monitor-test-'));
+    writeFileSync(path.join(privateDir, 'outbox.json'), JSON.stringify([{
+        id: 'sample-approval', status: 'awaiting_approval', originAgentId: 'sample-agent',
+        resolvedPeerId: '123', accountId: '456', text: 'Тестовое сообщение',
+        approvalExpiresAt: Date.now() + 60000
+    }]), {mode: 0o600});
     const child = spawn(process.execPath, ['server.mjs'], {
         cwd: import.meta.dirname,
         env: {
@@ -75,6 +80,37 @@ test('Локальный API закрывает секреты и не начи�
         })).status, 401);
         assert.equal((await fetch(base + '/api/messages/send', {method: 'POST'})).status, 403);
         assert.equal((await fetch(base + '/v1/help')).status, 200);
+        const approvalUrl = base + '/api/outbox/sample-approval/approval';
+        const decide = {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({approved: false})};
+        assert.equal((await nativeFetch(approvalUrl, decide)).status, 401);
+        assert.equal((await fetch(approvalUrl, decide)).status, 403);
+        decide.headers['X-Monitor-Token'] = status.token;
+        const rejected = await fetch(approvalUrl, decide);
+        assert.equal(rejected.status, 200);
+        assert.equal((await rejected.json()).approvalDecision, 'rejected');
+        assert.equal((await fetch(approvalUrl, decide)).status, 409);
+        const issueSender = async sendMode => {
+            const issued = await fetch(base + '/api/agents', {
+                method: 'POST', headers: {'X-Monitor-Token': status.token, 'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    name: 'Fixture sender', permissions: ['messages.send'], groupIds: [], recipients: ['me'],
+                    sendMode, expiresAt: Date.now() + 60000
+                })
+            });
+            assert.equal(issued.status, 200);
+            return (await issued.json()).key;
+        };
+        const send = {recipient: 'me', text: 'Тест', idempotencyKey: 'fixture-send'};
+        for (const [path, mode, body] of [
+            ['/v1/messages/send', 'deny', send],
+            ['/v1/messages/batch', 'ask', {messages: [send]}]
+        ]) {
+            const senderKey = await issueSender(mode);
+            assert.equal((await nativeFetch(base + path, {
+                method: 'POST', headers: {Authorization: 'Bearer ' + senderKey, 'Content-Type': 'application/json'},
+                body: JSON.stringify(body)
+            })).status, 403);
+        }
         const {key} = await (await fetch(base + '/api/agents', {
             method: 'POST',
             headers: {'X-Monitor-Token': status.token, 'Content-Type': 'application/json'},

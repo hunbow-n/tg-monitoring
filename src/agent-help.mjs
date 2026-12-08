@@ -219,11 +219,15 @@ POST /v1/messages/send
      Для ссылки разрешены только http/https; упоминания, кастомные эмодзи и даты требуют отдельных Telegram ID.
      me — Избранное. Можно писать только адресатам и чатам для отправки, которые владелец указал в ключе (для чата recipient = его id из /v1/groups).
      Возвращает 202 и запись очереди, а НЕ подтверждение доставки.
+     Режим отправки ключа: deny запрещает прямую отправку; ask принимает одно обычное текстовое сообщение
+     без времени, вложений, разметки, темы и ответа. В ask запись получает awaiting_approval и approvalExpiresAt (Unix ms).
+     Владелец решает в журнале отправки. Отказ или истечение срока дают cancelled с approvalDecision.
      Повтор той же операции: тот же idempotencyKey. При изменении содержимого с тем же ключом — ошибка.
      POST /v1/messages/batch {"messages":[...такие же объекты...]}, максимум 100 адресатов за запрос.
+     Пакетный метод доступен только в режиме allow.
 GET /v1/outbox — последние 500 отправок этого ключа, GET /v1/outbox/{id} — конкретная запись.
      Отправки владельца и других агентов здесь не видны; статус публикации поста — в поле delivery поста (/v1/content/posts).
-     status: pending, sending, sent, failed, unknown, cancelled. Только sent подтверждает ответ Telegram.
+     status: awaiting_approval, pending, sending, sent, failed, unknown, cancelled. Только sent подтверждает ответ Telegram.
      unknown — результат неясен; НЕ повторяйте автоматически с новым ключом.
 POST /v1/outbox/{id}/cancel — отменить pending.
 POST /v1/messages/copy  {"chatId":"me","messageId":123,"replace":[{"find":"2025","with":"2026"}],"original":"trash"}

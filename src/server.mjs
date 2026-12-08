@@ -862,16 +862,41 @@ function validateStoredPhoto(file) {
     contentMedia.verify(path.basename(file));
 }
 
+function checkManualSend(agent) {
+    const mode = agent?.sendMode ?? 'allow';
+    if (mode === 'deny') throw Object.assign(new Error('Владелец запретил отправку сообщений этим ключом.'), {httpStatus: 403});
+    return mode;
+}
+
 const outbox = createOutbox({
     log: logError,
     mediaValidator: validateStoredPhoto, records: outgoing, persist: () => save('outbox.json', outgoing),
+    onApproval: record => audit({
+        type: 'message.' + record.approvalDecision,
+        actorId: record.approvalDecision === 'expired' ? 'monitor' : 'owner',
+        recipientId: record.resolvedPeerId, agentId: record.originAgentId,
+        operationId: record.id, result: record.approvalDecision
+    }),
+    onPreDeliveryFailure: record => {
+        if (record.approvalDecision === 'approved') audit({
+            type: 'message.sent', actorId: senderOf(record), recipientId: record.resolvedPeerId,
+            operationId: record.id, result: 'failed'
+        });
+    },
     canSend: async record => {
+        if (status.phase !== 'connected' || !senderAccountId) throw new Error('ACCOUNT_NOT_CONNECTED');
+        if (Date.now() < cooldown) throw new Error('FLOOD_WAIT_ACTIVE');
+        await ensureLive();
         validateSend(record, Date.now(), validateStoredPhoto);
         if (record.commentChannelId) authorizeQueuedComment(record, {agents, selection});
-        else if (record.originAgentId) agents.authorize({id: record.originAgentId}, {
-            operation: record.agentOperation || 'messages.send',
-            recipient: record.recipient
-        });
+        else if (record.originAgentId) {
+            const agent = agents.authorize({id: record.originAgentId}, {
+                operation: record.agentOperation || 'messages.send', recipient: record.recipient
+            });
+            if (record.source === 'manual' && checkManualSend(agent) === 'ask' && record.approvalDecision !== 'approved') {
+                throw new Error('Нужно подтверждение владельца.');
+            }
+        }
         if (status.phase !== 'connected' || !senderAccountId) throw new Error('ACCOUNT_NOT_CONNECTED');
         if (record.accountId !== senderAccountId) throw new Error('SENDER_ACCOUNT_CHANGED');
         if (Date.now() < cooldown) throw new Error('FLOOD_WAIT_ACTIVE');
@@ -880,7 +905,6 @@ const outbox = createOutbox({
             const rule = rules.find(r => r.id === record.ruleId);
             if (!rule || !rule.enabled || !selection.includes(rule.groupId) || JSON.stringify(rule.action) !== JSON.stringify(record.action)) throw new Error('RULE_DISABLED_OR_CHANGED');
         }
-        await ensureLive();
     },
     resolve: async record => {
         let entity;
@@ -927,14 +951,14 @@ const outbox = createOutbox({
             } : record;
             const sent = await sendOutgoing(client, entity, delivery);
             if (!sent?.id) throw new Error('TELEGRAM_RESPONSE_WITHOUT_MESSAGE_ID');
-            audit({type: 'message.sent', actorId: senderOf(record), recipientId: record.resolvedPeerId, result: 'ok'});
+            audit({type: 'message.sent', actorId: senderOf(record), recipientId: record.resolvedPeerId, operationId: record.id, result: 'ok'});
             return {
                 id: sent.id,
                 date: sent.date,
                 link: entity.className === 'Channel' ? `https://t.me/c/${entity.id}/${record.topicId > 1 ? record.topicId + '/' : ''}${sent.id}` : null
             };
         } catch (e) {
-            audit({type: 'message.sent', actorId: senderOf(record), recipientId: record.resolvedPeerId, result: 'failed'});
+            audit({type: 'message.sent', actorId: senderOf(record), recipientId: record.resolvedPeerId, operationId: record.id, result: 'failed'});
             if (e.seconds) fail(e);
             throw e;
         }
@@ -942,12 +966,35 @@ const outbox = createOutbox({
 });
 
 async function enqueueOutgoing(input, metadata = {}) {
-    if (status.phase !== 'connected' || !senderAccountId) throw new Error('ACCOUNT_NOT_CONNECTED');
     const principal = requestContext.getStore();
-    const record = outbox.enqueue({
-        ...input,
-        idempotencyKey: principal ? principal.id + ':' + input.idempotencyKey : input.idempotencyKey
-    }, {...metadata, accountId: senderAccountId, source: 'manual', ...(principal ? {originAgentId: principal.id} : {})});
+    const manualAgent = principal && !metadata.commentChannelId;
+    const mode = manualAgent ? checkManualSend(agents.active(principal.id)) : 'allow';
+    if (status.phase !== 'connected' || !senderAccountId) throw new Error('ACCOUNT_NOT_CONNECTED');
+    const accountId = senderAccountId;
+    const outgoingInput = {...input, idempotencyKey: principal ? principal.id + ':' + input.idempotencyKey : input.idempotencyKey};
+    const details = {...metadata, accountId, source: 'manual', ...(principal ? {originAgentId: principal.id} : {})};
+    if (mode === 'ask') {
+        const {recipient, photoPath, format, topicId, replyToMessageId} = validateSend(input, Date.now(), validateStoredPhoto);
+        if (photoPath || format || topicId || replyToMessageId || input.sendAt != null) {
+            throw new Error('Подтверждение поддерживает только немедленную отправку обычного текста.');
+        }
+        agents.authorize(principal, {operation: 'messages.send', recipient});
+        const existing = outgoing.find(r => r.idempotencyKey === outgoingInput.idempotencyKey);
+        if (existing && !existing.approvalExpiresAt) throw Object.assign(new Error('Ключ запроса уже использован для отправки без подтверждения.'), {httpStatus: 409});
+        if (!existing) {
+            await ensureLive();
+            const entity = recipient === 'me' ? await client.getMe() : await client.getEntity(recipient);
+            const peerId = getPeerId(entity).toString();
+            if (entity.deleted || (entity.className !== 'User' && !selection.includes(peerId))) throw new Error('Адресат недоступен.');
+            const agent = agents.authorize(principal, {operation: 'messages.send', recipient});
+            if (checkManualSend(agent) !== 'ask' || accountId !== senderAccountId) throw new Error('Условия отправки изменились. Повторите запрос.');
+            Object.assign(details, {
+                approvalExpiresAt: Date.now() + 15 * 60000, accountName: status.user,
+                resolvedPeerId: peerId, recipientName: entity.title || [entity.firstName, entity.lastName].filter(Boolean).join(' ') || entity.username
+            });
+        }
+    }
+    const record = outbox.enqueue(outgoingInput, details);
     audit({type: 'message.queued', actorId: principal?.id || 'owner', recipientId: record.recipient, result: record.id});
     return record;
 }
@@ -1093,6 +1140,15 @@ const contentTimer = setInterval(() => {
     content.tick();
     void contentWorker.tick();
 }, 3000);
+app.post('/api/outbox/:id/approval', route(async (req, res) => {
+    if (typeof req.body.approved !== 'boolean') throw new Error('Укажите решение по отправке.');
+    const record = outbox.decideApproval(req.params.id, req.body.approved, item => {
+        const agent = agents.authorize({id: item.originAgentId}, {operation: 'messages.send', recipient: item.recipient});
+        checkManualSend(agent);
+        if (status.phase !== 'connected' || item.accountId !== senderAccountId) throw new Error('SENDER_ACCOUNT_CHANGED');
+    });
+    res.json(record);
+}));
 for (const prefix of ['/api', '/v1']) {
     app.get(prefix + '/outbox', (req, res) => res.json({messages: outgoing.filter(r => !req.principal || (r.originAgentId === req.principal.id && agents.can(req.principal, {operation: r.commentChannelId ? 'comments.send' : 'messages.send', ...(r.commentChannelId ? {groupId: r.commentChannelId} : {})}))).slice(-500).reverse()}));
     app.get(prefix + '/outbox/:id', (req, res) => {
@@ -1336,6 +1392,9 @@ for (const prefix of ['/api', '/v1']) {
         res.status(202).json(item);
     }));
     app.post(prefix + '/messages/batch', route(async (req, res) => {
+        if (req.principal && checkManualSend(agents.active(req.principal.id)) === 'ask') {
+            throw Object.assign(new Error('Запрашивайте подтверждение одним сообщением через /v1/messages/send.'), {httpStatus: 403});
+        }
         if (!Array.isArray(req.body.messages) || !req.body.messages.length || req.body.messages.length > 100) throw new Error('Нужно от 1 до 100 сообщений.');
         // Проверяем весь запрос до того, как что-то попадёт в очередь.
         const keys = new Map();
@@ -1997,6 +2056,7 @@ const reconnectWorker = setInterval(() => {
     if (status.phase === 'idle' && !busy && !deadline && read('session.json', '')) void restoreSession();
 }, 60000);
 const sendWorker = setInterval(() => {
+    outbox.expireApprovals();
     if (status.phase === 'connected' && Date.now() >= cooldown) void outbox.tick();
 }, 1000);
 const scheduler = setInterval(() => {

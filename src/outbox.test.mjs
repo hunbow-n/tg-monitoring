@@ -56,6 +56,51 @@ test('Отмена во время lookup не отправляет сообще
     assert.equal(calls, 0);
     assert.equal(item.status, 'cancelled');
 });
+test('Подтверждение переживает перезапуск и применяется только один раз', async () => {
+    const records = [], decisions = [];
+    let sent = 0;
+    const deps = {
+        records, persist() {},
+        resolve: async () => ({}),
+        deliver: async () => ({id: ++sent}),
+        onApproval: record => decisions.push(record.approvalDecision)
+    };
+    const item = createOutbox(deps).enqueue(request(), {approvalExpiresAt: Date.now() + 60000});
+    const box = createOutbox(deps);
+    assert.equal(item.status, 'awaiting_approval');
+    await box.tick();
+    assert.equal(sent, 0);
+    assert.equal(box.decideApproval(item.id, true).status, 'pending');
+    assert.throws(() => box.decideApproval(item.id, true), {httpStatus: 409});
+    await Promise.all([box.tick(), box.tick()]);
+    assert.equal(sent, 1);
+    assert.deepEqual(decisions, ['approved']);
+});
+
+test('Отказ, истечение срока и потеря прав блокируют отправку', async () => {
+    let clock = 1000, sent = 0;
+    const decisions = [];
+    const box = createOutbox({
+        records: [], persist() {}, now: () => clock,
+        onApproval: record => decisions.push(record.approvalDecision),
+        canSend: async () => { throw new Error('Отозвано'); },
+        deliver: async () => { sent++; }
+    });
+    const rejected = box.enqueue(request(), {approvalExpiresAt: 2000});
+    box.decideApproval(rejected.id, false);
+    const expired = box.enqueue(request({idempotencyKey: 'expires'}), {approvalExpiresAt: 2000});
+    const revoked = box.enqueue(request({idempotencyKey: 'revoked'}), {approvalExpiresAt: 3000});
+    assert.throws(() => box.decideApproval(revoked.id, true, () => { throw new Error('Отозвано'); }), /Отозвано/);
+    assert.equal(revoked.status, 'awaiting_approval');
+    box.decideApproval(revoked.id, true);
+    clock = 2000;
+    box.expireApprovals();
+    assert.throws(() => box.decideApproval(expired.id, true), {httpStatus: 409});
+    await box.tick();
+    assert.deepEqual([rejected.status, expired.status, revoked.status], ['cancelled', 'cancelled', 'failed']);
+    assert.deepEqual(decisions, ['rejected', 'approved', 'expired']);
+    assert.equal(sent, 0);
+});
 test('Сбой сети после начала отправки и рестарт не вызывают повтор', async () => {
     const records = [];
     let calls = 0;
