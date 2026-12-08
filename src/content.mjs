@@ -115,7 +115,7 @@ export function createContent({state, persist, selection, enqueue, cancel, deliv
         const delivery = deliveries().filter(d => d.contentPostId === post.id && d.contentVersion === post.version && d.status !== 'cancelled' && !post.releasedDeliveries?.includes(d.id)).at(-1);
         if (delivery) {
             post.deliveryId = delivery.id;
-            post.approval = {version: post.version, recipient: post.recipient, approvedAt: delivery.createdAt};
+            if (!delivery.approvalExpiresAt) post.approval = {version: post.version, recipient: post.recipient, approvedAt: delivery.createdAt};
         }
     }
     for (const task of state.tasks) if (task.status === 'running') {
@@ -146,6 +146,7 @@ export function createContent({state, persist, selection, enqueue, cancel, deliv
         const delivery = deliveries().find(d => d.id === post.deliveryId);
         const task = state.tasks.filter(t => t.postId === post.id).at(-1);
         const status = post.archived ? 'archived' : delivery ? ({
+            awaiting_approval: 'awaiting_approval',
             pending: 'scheduled',
             sending: 'sending',
             sent: 'published',
@@ -169,11 +170,15 @@ export function createContent({state, persist, selection, enqueue, cancel, deliv
         });
         return {
             ...post,
+            ...(delivery?.approvalDecision === 'approved' ? {
+                approval: {version: delivery.contentVersion, recipient: delivery.recipient, approvedAt: delivery.approvalDecidedAt}
+            } : {}),
             versions,
             status,
             task: task ? {...task, claimToken: undefined} : null,
             delivery: delivery ? {
                 status: delivery.status,
+                ...(delivery.approvalExpiresAt ? {approvalExpiresAt: delivery.approvalExpiresAt, approvalDecision: delivery.approvalDecision} : {}),
                 sendAt: delivery.sendAt,
                 error: delivery.error,
                 link: delivery.link,
@@ -419,7 +424,7 @@ export function createContent({state, persist, selection, enqueue, cancel, deliv
             try {
                 const record = await enqueue({post, current, sendAt: input.sendAt});
                 post.deliveryId = record.id;
-                post.approval = {version: post.version, recipient: post.recipient, approvedAt: now()};
+                if (!record.approvalExpiresAt) post.approval = {version: post.version, recipient: post.recipient, approvedAt: now()};
                 persist();
                 return publicPost(post);
             } finally {

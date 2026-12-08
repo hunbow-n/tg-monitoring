@@ -14,6 +14,7 @@ const date = at => at ? new Date(at).toLocaleString('ru-RU') : '—';
 const names = {
     review: 'На проверке',
     working: 'В работе',
+    awaiting_approval: 'Ожидает решения в журнале отправки',
     scheduled: 'Запланирован',
     sending: 'Отправляется',
     published: 'Опубликован',

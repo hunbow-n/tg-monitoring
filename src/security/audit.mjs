@@ -2,7 +2,8 @@ const types = new Set(['owner.paired', 'owner.login', 'owner.password','owner.lo
     'owner.denied', 'agent.denied', 'telegram.connected', 'telegram.config', 'selection.changed', 'llm.changed',
     'rule.changed', 'rule.proposed', 'message.queued', 'message.sent', 'message.cancelled', 'message.edited',
     'message.approved', 'message.rejected', 'message.expired',
-    'messages.deleted', 'findings.deleted', 'message.reacted', 'messages.trashed', 'message.copied',
+    'messages.deleted', 'deletion.queued', 'deletion.approved', 'deletion.rejected', 'deletion.expired', 'deletion.finished',
+    'findings.deleted', 'message.reacted', 'messages.trashed', 'message.copied',
     'vk.connected', 'vk.disconnected', 'vk.post', 'vk.comment', 'vk.message']);
 
 export function createAudit({state, persist, now = Date.now}) {

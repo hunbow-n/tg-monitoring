@@ -101,6 +101,31 @@ test('Отказ, истечение срока и потеря прав бло�
     assert.deepEqual(decisions, ['rejected', 'approved', 'expired']);
     assert.equal(sent, 0);
 });
+
+test('Удаление ждёт решения и сохраняет результат одной попытки', async () => {
+    const records = [];
+    let calls = 0;
+    const box = createOutbox({
+        records, persist() {},
+        resolve: async () => ({}),
+        deliver: async () => {
+            calls++;
+            return {outcome: {deleted: [3, 7]}};
+        }
+    });
+    const deletion = {kind: 'delete', target: {messageIds: [3, 7], revoke: true}, input: {chatId: 'me'}};
+    const data = {originAgentId: 'agent', accountId: '42', deletion, approvalExpiresAt: Date.now() + 60000};
+    const item = box.enqueueDeletion(data);
+    assert.equal(box.enqueueDeletion(data).id, item.id);
+    await box.tick();
+    assert.equal(calls, 0);
+    box.decideApproval(item.id, true);
+    assert.throws(() => box.decideApproval(item.id, true), {httpStatus: 409});
+    await Promise.all([box.tick(), box.tick()]);
+    assert.equal(calls, 1);
+    assert.equal(item.status, 'sent');
+    assert.deepEqual(item.outcome, {deleted: [3, 7]});
+});
 test('Сбой сети после начала отправки и рестарт не вызывают повтор', async () => {
     const records = [];
     let calls = 0;

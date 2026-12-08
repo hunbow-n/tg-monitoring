@@ -13,7 +13,7 @@ const scenarioInput = {
     enabled: true
 };
 
-function fixture(state = {}) {
+function fixture(state = {}, deliveryMetadata = {}) {
     const sent = [];
     let clock = Date.parse('2026-10-05T05:00:00Z');
     let saved = 0;
@@ -27,7 +27,8 @@ function fixture(state = {}) {
                 status: 'pending',
                 text: current.text,
                 recipient: post.recipient,
-                sendAt: sendAt || clock
+                sendAt: sendAt || clock,
+                ...deliveryMetadata
             };
             sent.push(d);
             return d;
@@ -39,6 +40,21 @@ function fixture(state = {}) {
         }, saved: () => saved
     };
 }
+
+test('Публикация ждёт одобрения владельца и не блокирует повторную подготовку после отказа', async () => {
+    const {content, sent} = fixture({}, {status: 'awaiting_approval', approvalExpiresAt: 20000});
+    const post = content.createPost({title: 'Пост', recipient: 'my_channel', text: 'Тест'});
+    const requested = await content.publish(post.id, {version: 1});
+    assert.equal(requested.status, 'awaiting_approval');
+    assert.equal(requested.approval, undefined);
+    assert.equal((await content.publish(post.id, {version: 1})).deliveryId, requested.deliveryId);
+    assert.equal(sent.length, 1);
+    Object.assign(sent[0], {status: 'cancelled', approvalDecision: 'rejected'});
+    const rejected = content.publicPost(content.getPost(post.id));
+    assert.equal(rejected.status, 'review');
+    assert.equal(rejected.delivery.approvalDecision, 'rejected');
+    assert.equal(content.cancelDelivery(post.id, {version: 1}).deliveryId, undefined);
+});
 
 test('Контент: версии, доработка и отдельное одобрение публикации', async () => {
     const {content: c, sent} = fixture();

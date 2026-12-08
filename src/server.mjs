@@ -41,7 +41,7 @@ import path from 'node:path';
 import {createOwnerAuth} from './security/owner-auth.mjs';
 import {consumePairing} from './security/pairing.mjs';
 import {createAgents} from './security/agents.mjs';
-import {authorizePost, authorizeResource, installAgentRoutes, unknownMethod} from './security/agent-routes.mjs';
+import {authorizePost, authorizeResource, deliveryOperation, installAgentRoutes, unknownMethod} from './security/agent-routes.mjs';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {activeDataset} from './security/migration.mjs';
 import {acquireInstance} from './security/instance-lock.mjs';
@@ -864,22 +864,80 @@ function validateStoredPhoto(file) {
 
 function checkManualSend(agent) {
     const mode = agent?.sendMode ?? 'allow';
-    if (mode === 'deny') throw Object.assign(new Error('Владелец запретил отправку сообщений этим ключом.'), {httpStatus: 403});
+    if (mode === 'deny') throw Object.assign(new Error('Владелец запретил это действие для ключа агента.'), {httpStatus: 403});
     return mode;
+}
+
+const deletionPreparers = {};
+
+function agentDelivery(record) {
+    if (!record.deletion && !(record.contentPostId && record.approvalExpiresAt)) return record;
+    const {id, status, approvalExpiresAt, approvalDecision, outcome, messageId} = record;
+    return {id, status, approvalExpiresAt, approvalDecision, outcome, messageId, action: record.deletion?.kind || 'publish'};
+}
+
+function checkQueuedAction(record, approving = false) {
+    const agent = agents.authorize({id: record.originAgentId}, {
+        operation: deliveryOperation(record), recipient: record.deletion?.kind === 'move' ? undefined : record.recipient,
+        groupId: record.deletion?.groupId
+    });
+    if (record.source === 'manual' || record.contentPostId || record.deletion) {
+        if (checkManualSend(agent) === 'ask' && !approving && record.approvalDecision !== 'approved') throw new Error('Нужно подтверждение владельца.');
+    }
+    if (record.deletion) {
+        const {kind, target, selectedChat} = record.deletion;
+        if (kind === 'copy') agents.authorize(agent, {operation: 'messages.trash', recipient: record.recipient});
+        if (selectedChat && !selection.includes(record.resolvedPeerId)) throw new Error('Чат больше не выбран владельцем.');
+        if (target.trashId && ((!agent.tokenless && agent.trashChatId !== target.trashId) || !selection.includes(target.trashId))) throw new Error('Чат-корзина изменился.');
+        const groupIds = agent.groupIds.filter(id => selection.includes(id));
+        if (groupIds.length) policy.check({provenance: {groupIds, unknown: false}, recipient: agent.id, kind: 'agent'});
+    }
+    if (record.contentPostId && record.approvalExpiresAt) {
+        const post = content.getPost(record.contentPostId);
+        authorizePost(agent, post, {agents, policy});
+        if (post.version !== record.contentVersion || post.recipient !== record.recipient || post.deliveryId !== record.id) {
+            throw new Error('Пост изменился после запроса на публикацию.');
+        }
+    }
+    return agent;
+}
+
+function deletionRoute(kind, operation, prepare, destructive = () => true) {
+    deletionPreparers[kind] = prepare;
+    return route(async (req, res) => {
+        const principal = req.principal && destructive(req.body) ? agents.authorize(req.principal, {operation}) : null;
+        const mode = checkManualSend(principal);
+        const accountId = senderAccountId;
+        const plan = await prepare(req);
+        if (!principal) return res.json(await plan.execute());
+        const record = {
+            accountId, accountName: status.user, originAgentId: principal.id, agentOperation: operation,
+            recipient: plan.recipient, resolvedPeerId: plan.peerId, recipientName: plan.recipientName,
+            deletion: {kind, input: plan.input, params: plan.params, target: plan.target,
+                groupId: plan.groupId, selectedChat: plan.selectedChat}
+        };
+        if (status.phase !== 'connected' || accountId !== senderAccountId || checkManualSend(checkQueuedAction(record, true)) !== mode) {
+            throw new Error('Условия действия изменились. Повторите запрос.');
+        }
+        if (mode !== 'ask' || !plan.target.messageIds.length) return res.json(await plan.execute());
+        const queued = outbox.enqueueDeletion({...record, approvalExpiresAt: Date.now() + 15 * 60000});
+        audit({type: 'deletion.queued', actorId: principal.id, recipientId: plan.peerId, operationId: queued.id, result: kind});
+        return res.status(202).json(agentDelivery(queued));
+    });
 }
 
 const outbox = createOutbox({
     log: logError,
     mediaValidator: validateStoredPhoto, records: outgoing, persist: () => save('outbox.json', outgoing),
     onApproval: record => audit({
-        type: 'message.' + record.approvalDecision,
+        type: (record.deletion ? 'deletion.' : 'message.') + record.approvalDecision,
         actorId: record.approvalDecision === 'expired' ? 'monitor' : 'owner',
         recipientId: record.resolvedPeerId, agentId: record.originAgentId,
         operationId: record.id, result: record.approvalDecision
     }),
     onPreDeliveryFailure: record => {
         if (record.approvalDecision === 'approved') audit({
-            type: 'message.sent', actorId: senderOf(record), recipientId: record.resolvedPeerId,
+            type: record.deletion ? 'deletion.finished' : 'message.sent', actorId: senderOf(record), recipientId: record.resolvedPeerId,
             operationId: record.id, result: 'failed'
         });
     },
@@ -887,16 +945,9 @@ const outbox = createOutbox({
         if (status.phase !== 'connected' || !senderAccountId) throw new Error('ACCOUNT_NOT_CONNECTED');
         if (Date.now() < cooldown) throw new Error('FLOOD_WAIT_ACTIVE');
         await ensureLive();
-        validateSend(record, Date.now(), validateStoredPhoto);
+        if (!record.deletion) validateSend(record, Date.now(), validateStoredPhoto);
         if (record.commentChannelId) authorizeQueuedComment(record, {agents, selection});
-        else if (record.originAgentId) {
-            const agent = agents.authorize({id: record.originAgentId}, {
-                operation: record.agentOperation || 'messages.send', recipient: record.recipient
-            });
-            if (record.source === 'manual' && checkManualSend(agent) === 'ask' && record.approvalDecision !== 'approved') {
-                throw new Error('Нужно подтверждение владельца.');
-            }
-        }
+        else if (record.originAgentId) checkQueuedAction(record);
         if (status.phase !== 'connected' || !senderAccountId) throw new Error('ACCOUNT_NOT_CONNECTED');
         if (record.accountId !== senderAccountId) throw new Error('SENDER_ACCOUNT_CHANGED');
         if (Date.now() < cooldown) throw new Error('FLOOD_WAIT_ACTIVE');
@@ -907,6 +958,15 @@ const outbox = createOutbox({
         }
     },
     resolve: async record => {
+        if (record.deletion) {
+            const {kind, target, input, params} = record.deletion;
+            const principal = checkQueuedAction(record);
+            const plan = await requestContext.run(principal, () => deletionPreparers[kind]({principal, body: input, params}));
+            if (JSON.stringify(plan.target) !== JSON.stringify(target) || plan.peerId !== record.resolvedPeerId) {
+                throw new Error('Объект удаления изменился после запроса.');
+            }
+            return plan.execute;
+        }
         let entity;
         if (record.commentChannelId) {
             entity = await resolveCommentDelivery({client, allowedGroup}, record);
@@ -943,6 +1003,20 @@ const outbox = createOutbox({
         return entity;
     },
     deliver: async (record, entity) => {
+        if (record.deletion) {
+            try {
+                const outcome = await entity(() => {
+                    checkQueuedAction(record);
+                    if (status.phase !== 'connected' || record.accountId !== senderAccountId) throw new Error('SENDER_ACCOUNT_CHANGED');
+                });
+                const partial = outcome.notMoved?.length || outcome.original?.action === 'kept' || outcome.deleted === false;
+                audit({type: 'deletion.finished', actorId: senderOf(record), recipientId: record.resolvedPeerId, operationId: record.id, result: partial ? 'partial' : 'ok'});
+                return {outcome};
+            } catch (e) {
+                audit({type: 'deletion.finished', actorId: senderOf(record), recipientId: record.resolvedPeerId, operationId: record.id, result: 'unknown'});
+                throw new Error(describe(e), {cause: e});
+            }
+        }
         try {
             const delivery = record.photoPath && store.mode === 'protected' ? {
                 ...record,
@@ -1049,8 +1123,23 @@ app.post('/api/security/retention/apply', route(async (req, res) => {
 const content = createContent({
     state: contentState, persist: persistContent, selection: () => selection,
     deliveries: () => outgoing, cancel: id => outbox.cancel(id),
-    enqueue: ({post, current, sendAt}) => {
+    enqueue: async ({post, current, sendAt}) => {
+        const principal = requestContext.getStore();
+        const mode = checkManualSend(principal);
         if (status.phase !== 'connected' || !senderAccountId) throw new Error('Для публикации подключите Telegram.');
+        const accountId = senderAccountId;
+        let approval;
+        if (mode === 'ask') {
+            await ensureLive();
+            const resolved = post.recipient === 'me' ? await client.getMe() : await client.getEntity(post.recipient);
+            const peerId = getPeerId(resolved).toString();
+            if (resolved.deleted || (resolved.className !== 'User' && !selection.includes(peerId))) throw new Error('Адресат недоступен.');
+            const agent = agents.authorize(principal, {operation: 'content.publish', recipient: post.recipient});
+            authorizePost(agent, post, {agents, policy});
+            if (accountId !== senderAccountId || checkManualSend(agent) !== 'ask') throw new Error('Условия публикации изменились.');
+            approval = {approvalExpiresAt: Date.now() + 15 * 60000, accountName: status.user,
+                resolvedPeerId: peerId, recipientName: describePeer(resolved).title};
+        }
         const imageId = current.imageId ? contentMedia.snapshot(current.imageId) : null;
         return outbox.enqueue({
                 recipient: post.recipient,
@@ -1061,10 +1150,11 @@ const content = createContent({
                 idempotencyKey: `content:${post.id}:v${post.version}:${randomUUID()}`
             },
             {
-                accountId: senderAccountId, ...(requestContext.getStore() ? {
-                    originAgentId: requestContext.getStore().id,
+                accountId, ...(principal ? {
+                    originAgentId: principal.id,
                     agentOperation: 'content.publish'
-                } : {}), source: 'content', contentPostId: post.id, contentVersion: post.version
+                } : {}), source: 'content', contentPostId: post.id, contentVersion: post.version,
+                ...approval, ...(approval && imageId ? {approvalImageId: imageId} : {})
             });
     }
 });
@@ -1143,23 +1233,27 @@ const contentTimer = setInterval(() => {
 app.post('/api/outbox/:id/approval', route(async (req, res) => {
     if (typeof req.body.approved !== 'boolean') throw new Error('Укажите решение по отправке.');
     const record = outbox.decideApproval(req.params.id, req.body.approved, item => {
-        const agent = agents.authorize({id: item.originAgentId}, {operation: 'messages.send', recipient: item.recipient});
-        checkManualSend(agent);
+        checkQueuedAction(item, true);
         if (status.phase !== 'connected' || item.accountId !== senderAccountId) throw new Error('SENDER_ACCOUNT_CHANGED');
     });
     res.json(record);
 }));
 for (const prefix of ['/api', '/v1']) {
-    app.get(prefix + '/outbox', (req, res) => res.json({messages: outgoing.filter(r => !req.principal || (r.originAgentId === req.principal.id && agents.can(req.principal, {operation: r.commentChannelId ? 'comments.send' : 'messages.send', ...(r.commentChannelId ? {groupId: r.commentChannelId} : {})}))).slice(-500).reverse()}));
+    app.get(prefix + '/outbox', (req, res) => {
+        const principal = req.principal;
+        const messages = outgoing.filter(r => !principal || (r.originAgentId === principal.id &&
+            agents.can(principal, {operation: deliveryOperation(r), groupId: r.commentChannelId || r.deletion?.groupId}))).slice(-500).reverse();
+        res.json({messages: principal ? messages.map(agentDelivery) : messages});
+    });
     app.get(prefix + '/outbox/:id', (req, res) => {
         const item = outgoing.find(r => r.id === req.params.id);
         if (!item) return res.sendStatus(404);
-        res.json(item);
+        res.json(req.principal ? agentDelivery(item) : item);
     });
     app.post(prefix + '/outbox/:id/cancel', route(async (req, res) => {
         const record = outbox.cancel(req.params.id);
         audit({type: 'message.cancelled', actorId: actorOf(req), recipientId: record.recipient, result: record.id});
-        res.json(record);
+        res.json(req.principal ? agentDelivery(record) : record);
     }));
     // Сообщение по chatId + messageId в чате, который разрешён ключу как адресат (Избранное — me).
     // validate — проверки входа, которые нужно пройти до обращения к Telegram.
@@ -1249,7 +1343,7 @@ for (const prefix of ['/api', '/v1']) {
 
     // Свои сообщения среди запрошенных (в Избранном — любые), по возрастанию ID.
     async function ownMessages(entity, peerId, ids) {
-        const found = (await client.getMessages(entity, {ids})).filter(m => m?.className === 'Message');
+        const found = (await client.getMessages(entity, {ids})).filter(m => m?.className === 'Message').sort((a, b) => a.id - b.id);
         const own = found.filter(m => m.out || peerId === senderAccountId);
         return {
             own,
@@ -1258,17 +1352,25 @@ for (const prefix of ['/api', '/v1']) {
         };
     }
 
+    const deletionPlan = ({entity, peerId}, input, target, execute) => ({
+        input, target, execute, peerId, recipient: chatRecipient(input),
+        recipientName: describePeer(entity).title, selectedChat: entity.className !== 'User'
+    });
+
     // Удаление своих сообщений по ID; в Избранном — любых. Необратимо.
-    app.post(prefix + '/messages/delete', route(async (req, res) => {
+    app.post(prefix + '/messages/delete', deletionRoute('delete', 'messages.delete', async req => {
         const ids = messageIdsOf(req.body.messageIds);
         if (req.body.revoke !== undefined && typeof req.body.revoke !== 'boolean') throw new Error('revoke: true или false.');
-        const {entity, peerId} = await chatPeer(req, req.body, 'messages.delete');
+        const chat = await chatPeer(req, req.body, 'messages.delete'), {entity, peerId} = chat;
         const {own, notFound, notOwn} = await ownMessages(entity, peerId, ids), deleted = own.map(m => m.id);
-        if (deleted.length) {
-            await client.deleteMessages(entity, deleted, {revoke: req.body.revoke !== false});
-            audit({type: 'messages.deleted', actorId: actorOf(req), recipientId: peerId, result: deleted.length + '-by-id'});
-        }
-        res.json({chatId: peerId, deleted, notFound, notOwn});
+        const revoke = req.body.revoke !== false;
+        return deletionPlan(chat, {chatId: req.body.chatId, messageIds: ids, revoke}, {messageIds: deleted, revoke}, async () => {
+            if (deleted.length) {
+                await client.deleteMessages(entity, deleted, {revoke});
+                audit({type: 'messages.deleted', actorId: actorOf(req), recipientId: peerId, result: deleted.length + '-by-id'});
+            }
+            return {chatId: peerId, deleted, notFound, notOwn};
+        });
     }));
 
     // Чат-корзина из ключа (у владельца — из запроса); проверяется до каких-либо действий.
@@ -1284,7 +1386,7 @@ for (const prefix of ['/api', '/v1']) {
     }
 
     // Пересылает сообщения в корзину и удаляет оригиналы, копии которых там появились.
-    async function moveToTrash(req, {entity, peerId}, {trashId, trash}, own, source) {
+    async function moveToTrash(req, {entity, peerId}, {trashId, trash}, own, source, guard = () => {}) {
         let sourceMessageId = null;
         if (source) {
             const chatTitle = peerId === senderAccountId ? 'Избранное' : entity.title || [entity.firstName, entity.lastName].filter(Boolean).join(' ') || entity.username || peerId;
@@ -1300,7 +1402,10 @@ for (const prefix of ['/api', '/v1']) {
         const sent = (await client.forwardMessages(trash.inputEntity, {messages: own.map(m => m.id), fromPeer: entity, silent: true})).flat();
         const moved = own.map((m, i) => ({from: m.id, to: sent[i]?.id ?? null}));
         const done = moved.filter(m => m.to).map(m => m.from);
-        if (done.length) await client.deleteMessages(entity, done, {revoke: true});
+        if (done.length) {
+            guard();
+            await client.deleteMessages(entity, done, {revoke: true});
+        }
         audit({type: 'messages.trashed', actorId: actorOf(req), recipientId: peerId, result: done.length + '-to-' + trashId});
         return {sourceMessageId, moved};
     }
@@ -1311,17 +1416,21 @@ for (const prefix of ['/api', '/v1']) {
     };
 
     // Удаление с возвратом: пересылаем в чат-корзину из ключа, оригиналы удаляем только переслав.
-    app.post(prefix + '/messages/trash', route(async (req, res) => {
+    app.post(prefix + '/messages/trash', deletionRoute('trash', 'messages.trash', async req => {
         const ids = messageIdsOf(req.body.messageIds), source = sourceFlag(req.body);
         const chat = await chatPeer(req, req.body, 'messages.trash'), target = await trashOf(req, chat.peerId);
         const {own, notFound, notOwn} = await ownMessages(chat.entity, chat.peerId, ids);
-        const {sourceMessageId = null, moved = []} = own.length ? await moveToTrash(req, chat, target, own, source) : {};
-        res.json({chatId: chat.peerId, trashChatId: target.trashId, sourceMessageId, moved, notMoved: moved.filter(m => !m.to).map(m => m.from), notFound, notOwn});
+        const {trashId} = target;
+        return deletionPlan(chat, {chatId: req.body.chatId, messageIds: ids, source},
+            {messageIds: own.map(m => m.id), trashId, source}, async guard => {
+                const {sourceMessageId = null, moved = []} = own.length ? await moveToTrash(req, chat, target, own, source, guard) : {};
+                return {chatId: chat.peerId, trashChatId: trashId, sourceMessageId, moved, notMoved: moved.filter(m => !m.to).map(m => m.from), notFound, notOwn};
+            });
     }));
 
     // Копия своего сообщения без пометки «переслано» (с правкой текста или без) — так «правятся» пересланные.
     // Оригинал остаётся (original: keep) или уходит в чат-корзину (original: trash).
-    app.post(prefix + '/messages/copy', route(async (req, res) => {
+    app.post(prefix + '/messages/copy', deletionRoute('copy', 'messages.send', async req => {
         let edit, source;
         const mode = req.body.original ?? 'keep';
         const {entity, peerId, messageId, message: original} = await chatMessage(req, req.body, () => {
@@ -1335,36 +1444,43 @@ for (const prefix of ['/api', '/v1']) {
         const target = mode === 'trash' ? await trashOf(req, peerId) : null;
         const prepared = edit && await editFor(original, edit);
         const topic = topicIdOf(original, !!entity.forum);
-        // dropAuthor: Telegram сам переносит любое вложение и оформление, но без «Переслано от».
-        const [copy] = (await client.forwardMessages(entity, {
-            messages: [messageId], fromPeer: entity, dropAuthor: true, silent: true, ...(topic > 1 ? {topMsgId: topic} : {})
-        })).flat();
-        if (!copy?.id) throw new Error('Telegram не создал копию: оригинал не тронут.');
-        if (prepared) {
-            try {
-                await editOutgoing(client, entity, copy.id, prepared);
-            } catch (e) {
-                // MESSAGE_NOT_MODIFIED — не сбой: копия уже такая, как нужно.
-                // Иначе неисправленная копия не нужна: убираем её, оригинал на месте.
-                if (e.errorMessage !== 'MESSAGE_NOT_MODIFIED') {
-                    await client.deleteMessages(entity, [copy.id], {revoke: true}).catch(err => logError('copy cleanup ' + copy.id, err));
-                    throw e;
+        const input = {chatId: req.body.chatId, messageId, original: mode, source, ...edit};
+        if (edit?.replace) input.replace = edit.replace.map(({find, with: replacement}) => ({find, with: replacement}));
+        return deletionPlan({entity, peerId}, input, {
+            messageIds: [messageId], trashId: target?.trashId, source, topic,
+            text: prepared?.text ?? original.message ?? '', editedAt: original.editDate ?? null
+        }, async guard => {
+            // dropAuthor: Telegram сам переносит любое вложение и оформление, но без «Переслано от».
+            const [copy] = (await client.forwardMessages(entity, {
+                messages: [messageId], fromPeer: entity, dropAuthor: true, silent: true, ...(topic > 1 ? {topMsgId: topic} : {})
+            })).flat();
+            if (!copy?.id) throw new Error('Telegram не создал копию: оригинал не тронут.');
+            if (prepared) {
+                try {
+                    await editOutgoing(client, entity, copy.id, prepared);
+                } catch (e) {
+                    // MESSAGE_NOT_MODIFIED — не сбой: копия уже такая, как нужно.
+                    // Иначе неисправленная копия не нужна: убираем её, оригинал на месте.
+                    if (e.errorMessage !== 'MESSAGE_NOT_MODIFIED') {
+                        await client.deleteMessages(entity, [copy.id], {revoke: true}).catch(err => logError('copy cleanup ' + copy.id, err));
+                        throw e;
+                    }
                 }
             }
-        }
-        audit({type: 'message.copied', actorId: actorOf(req), recipientId: peerId, result: messageId + '-to-' + copy.id});
-        let result = {action: 'kept'};
-        if (target) {
-            try {
-                const {sourceMessageId, moved} = await moveToTrash(req, {entity, peerId}, target, [original], source);
-                result = moved[0].to ? {action: 'trashed', trashChatId: target.trashId, trashMessageId: moved[0].to, sourceMessageId} : {action: 'kept', error: 'Оригинал не переслался в корзину и не удалён.'};
-            } catch (e) {
-                logError('copy trash ' + messageId, e);
-                result = {action: 'kept', error: 'Копия создана, но оригинал не удалось унести в корзину: ' + describe(e)};
+            audit({type: 'message.copied', actorId: actorOf(req), recipientId: peerId, result: messageId + '-to-' + copy.id});
+            let result = {action: 'kept'};
+            if (target) {
+                try {
+                    const {sourceMessageId, moved} = await moveToTrash(req, {entity, peerId}, target, [original], source, guard);
+                    result = moved[0].to ? {action: 'trashed', trashChatId: target.trashId, trashMessageId: moved[0].to, sourceMessageId} : {action: 'kept', error: 'Оригинал не переслался в корзину и не удалён.'};
+                } catch (e) {
+                    logError('copy trash ' + messageId, e);
+                    result = {action: 'kept', error: 'Копия создана, но оригинал не удалось унести в корзину: ' + describe(e)};
+                }
             }
-        }
-        res.json({chatId: peerId, messageId, copyId: copy.id, original: result});
-    }));
+            return {chatId: peerId, messageId, copyId: copy.id, original: result};
+        });
+    }, body => body.original === 'trash'));
     app.post(prefix + '/messages/react', route(async (req, res) => {
         let reaction;
         const {entity, peerId, messageId} = await chatMessage(req, req.body, () => {
@@ -1798,27 +1914,36 @@ app.post('/v1/groups/:id/topics/:topicId', route(async (req, res) => {
 }));
 // В Telegram нет переноса между топиками: пересылаем в целевой топик с сохранением автора,
 // оригиналы удаляем, только если переслались все.
-app.post('/v1/groups/:id/topics/:topicId/move', route(async (req, res) => {
+app.post('/v1/groups/:id/topics/:topicId/move', deletionRoute('move', 'topics.manage', async req => {
     const target = topicId(req.params.topicId), {messageIds, deleteOriginals} = topicMove(req.body),
         group = await forumGroup(req.params.id);
     const found = (await client.getMessages(group.inputEntity, {ids: messageIds}))
-        .filter(m => m?.className === 'Message' && topicIdOf(m, true) !== target).map(m => m.id);
+        .filter(m => m?.className === 'Message' && topicIdOf(m, true) !== target).map(m => m.id).sort((a, b) => a - b);
     if (!found.length) throw new Error('Нет сообщений для переноса: не найдены, служебные или уже в этом топике.');
-    const sent = (await client.forwardMessages(group.inputEntity, {
-        messages: found,
-        fromPeer: group.inputEntity,
-        silent: true,
-        ...(target > 1 ? {topMsgId: target} : {})
-    })).flat();
-    const moved = found.map((from, i) => ({from, to: sent[i]?.id ?? null}));
-    const deleted = deleteOriginals && moved.every(m => m.to);
-    if (deleted) {
-        await client.deleteMessages(group.inputEntity, found, {revoke: true});
-        audit({type: 'messages.deleted', actorId: req.principal.id, recipientId: req.params.id, result: found.length + '-moved'});
-    }
-    topicsChanged(req);
-    res.json({moved, skipped: messageIds.filter(id => !found.includes(id)), deleted});
-}));
+    const {id} = req.params;
+    return {
+        input: {messageIds, deleteOriginals}, params: {id, topicId: String(target)},
+        groupId: id, peerId: id, recipient: id, recipientName: group.title, selectedChat: true,
+        target: {messageIds: found, topic: target},
+        execute: async (guard = () => {}) => {
+            const sent = (await client.forwardMessages(group.inputEntity, {
+                messages: found,
+                fromPeer: group.inputEntity,
+                silent: true,
+                ...(target > 1 ? {topMsgId: target} : {})
+            })).flat();
+            const moved = found.map((from, i) => ({from, to: sent[i]?.id ?? null}));
+            const deleted = deleteOriginals && moved.every(m => m.to);
+            if (deleted) {
+                guard();
+                await client.deleteMessages(group.inputEntity, found, {revoke: true});
+                audit({type: 'messages.deleted', actorId: req.principal.id, recipientId: id, result: found.length + '-moved'});
+            }
+            topicsChanged(req);
+            return {moved, skipped: messageIds.filter(id => !found.includes(id)), deleted};
+        }
+    };
+}, body => body.deleteOriginals === true));
 app.get('/v1/groups/:id/messages', route(async (req, res) => res.json(await getMessages(req.params.id, req.query))));
 app.get('/v1/groups/:id/messages/:msg/comments', route(async (req, res) => {
     res.json(await readComments({client, allowedGroup}, req.params.id, req.params.msg, req.query));
