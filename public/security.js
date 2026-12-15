@@ -62,50 +62,285 @@ async function showLoginForm($) {
 }
 
 export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
-    const $ = id => document.getElementById(id), node = (tag, text) => {
+    const $ = id => document.getElementById(id), node = (tag, text, className) => {
         const n = document.createElement(tag);
         if (text !== undefined) n.textContent = text;
+        if (className) n.className = className;
         return n;
     };
     let agents = [];
     const vkHint = 'ВКонтакте: раздел «ВКонтакте» в /v1/help — что можно и нельзя с группой. Новые комментарии и сообщения опрашивай через /v1/vk/events.';
-    const permissions = {
-        'history.read': 'Читать историю',
-        'analysis.run': 'Выполнять разбор',
-        'content.prepare': 'Готовить посты',
-        'rules.manage': 'Предлагать правила',
-        'messages.send': 'Отправлять сообщения',
-        'comments.send': 'Отправлять комментарии от моего лица',
-        'content.publish': 'Публиковать посты',
-        'topics.manage': 'Управлять топиками',
-        'messages.delete': 'Удалять сообщения',
-        'messages.trash': 'Удалять в корзину',
-        'peers.resolve': 'Искать chatId',
-        'vk.read': 'ВК: читать события и библиотеку',
-        'vk.publish': 'ВК: публиковать посты и комментарии',
-        'vk.messages': 'ВК: переписка от имени группы'
+    const findHint = 'Если я прошу написать в чат по названию, найди его id в GET /v1/groups по title. Если чата там нет, попроси меня отметить его в разделе «Чаты» Monitor.';
+    // Права сгруппированы по сервису: Telegram, разбор и контент, ВКонтакте.
+    const permissionGroups = [
+        ['permTelegram', {
+            'history.read': ['Читать историю', 'сообщения, топики, голосовые'],
+            'messages.send': ['Отправлять сообщения', 'от вашего аккаунта'],
+            'comments.send': ['Комментировать посты каналов', 'от вашего аккаунта'],
+            'messages.delete': ['Удалять сообщения'],
+            'messages.trash': ['Удалять в корзину', 'удалённое пересылается в чат-корзину'],
+            'topics.manage': ['Управлять топиками'],
+            'peers.resolve': ['Искать чаты', 'по username, ссылке или ID']
+        }],
+        ['permContent', {
+            'analysis.run': ['Выполнять разбор'],
+            'rules.manage': ['Предлагать правила', 'вы принимаете или отклоняете'],
+            'content.prepare': ['Готовить посты'],
+            'content.publish': ['Публиковать посты']
+        }],
+        ['permVk', {
+            'vk.read': ['Читать события и библиотеку'],
+            'vk.publish': ['Публиковать посты и комментарии'],
+            'vk.messages': ['Переписка от имени группы']
+        }]
+    ];
+    const permissions = Object.fromEntries(permissionGroups.flatMap(([, list]) => Object.entries(list).map(([k, [t]]) => [k, t])));
+    for (const [fieldset, list] of permissionGroups) {
+        for (const [value, [title, hint]] of Object.entries(list)) {
+            const l = node('label', undefined, 'check'), input = node('input'), text = node('span', title);
+            input.type = 'checkbox';
+            input.value = value;
+            input.name = 'permission';
+            if (hint) text.append(node('small', hint));
+            l.append(input, text);
+            $(fieldset).append(l);
+        }
+    }
+    const presets = {
+        telegram: {permissions: ['history.read', 'messages.send', 'peers.resolve'], allChats: true, sendMode: 'ask'},
+        reader: {permissions: ['history.read', 'peers.resolve'], allChats: true, sendMode: 'deny'},
+        content: {permissions: ['history.read', 'content.prepare'], allChats: false, sendMode: 'deny'}
     };
-    for (const [value, title] of Object.entries(permissions)) {
-        const l = node('label', title), input = node('input');
-        input.type = 'checkbox';
-        input.value = value;
-        input.checked = input.defaultChecked = value === 'content.prepare';
-        l.prepend(input);
-        $('securityPermissions').append(l);
+    const permissionInputs = () => [...document.querySelectorAll('#securityPermissions input[name=permission]')];
+    function applyPreset(name) {
+        const preset = presets[name];
+        if (!preset) return;
+        for (const input of permissionInputs()) input.checked = preset.permissions.includes(input.value);
+        setScope(preset.allChats);
+        $('securitySendMode').value = preset.sendMode;
+        syncForm();
+    }
+    for (const button of document.querySelectorAll('#securityPresets [data-preset]')) button.onclick = () => applyPreset(button.dataset.preset);
+
+    // ---- Выбор чатов: галочки «читать» и «отправлять», поиск, выбранные сверху ----
+    const picked = {read: new Set(), send: new Set()};
+    const key = id => String(id).toLowerCase();
+    let order = [];
+    const chatLabel = g => (g.title || 'Чат ' + g.id) + (g.kind === 'channel' ? ' · канал' : g.kind === 'user' ? ' · личный' : g.kind === 'bot' ? ' · бот' : g.kind === 'saved' ? '' : '');
+
+    function sortChats() {
+        const chosen = g => picked.read.has(key(g.id)) || picked.send.has(key(g.id));
+        order = [...groups()].sort((a, b) => Number(chosen(b)) - Number(chosen(a)));
     }
 
-    function selected(select) {
-        return [...select.selectedOptions].map(o => o.value);
+    function renderChats() {
+        const query = $('securityChatSearch').value.trim().toLowerCase();
+        const list = order.filter(g => !query || chatLabel(g).toLowerCase().includes(query) || String(g.id).includes(query));
+        const rows = list.map(g => {
+            const row = node('div', undefined, 'chat-pick-row'), name = node('span', chatLabel(g));
+            row.append(name);
+            for (const kind of ['read', 'send']) {
+                const label = node('label', undefined, 'chat-pick-cell'), input = node('input');
+                input.type = 'checkbox';
+                input.checked = picked[kind].has(key(g.id));
+                input.setAttribute('aria-label', (kind === 'read' ? 'Читать: ' : 'Отправлять: ') + chatLabel(g));
+                input.onchange = () => {
+                    picked[kind][input.checked ? 'add' : 'delete'](key(g.id));
+                    countChats();
+                };
+                label.append(input, node('span', kind === 'read' ? 'читать' : 'писать', 'chat-pick-word'));
+                row.append(label);
+            }
+            return row;
+        });
+        if (!groups().length) rows.push(node('p', 'Отметьте чаты в разделе «Чаты», и они появятся здесь.', 'muted'));
+        else if (!rows.length) rows.push(node('p', 'Ничего не найдено.', 'muted'));
+        $('securityChatList').replaceChildren(...rows);
+        countChats();
     }
+
+    function countChats() {
+        $('securityChatCount').textContent = `Читать: ${picked.read.size} · писать: ${picked.send.size} из ${groups().length}`;
+    }
+
+    function visibleIds() {
+        const query = $('securityChatSearch').value.trim().toLowerCase();
+        return order.filter(g => !query || chatLabel(g).toLowerCase().includes(query) || String(g.id).includes(query)).map(g => key(g.id));
+    }
+
+    for (const [id, kinds, on] of [['securityPickReadAll', ['read'], true], ['securityPickSendAll', ['send'], true], ['securityPickNone', ['read', 'send'], false]]) {
+        $(id).onclick = () => {
+            for (const kind of kinds) for (const chat of visibleIds()) picked[kind][on ? 'add' : 'delete'](chat);
+            renderChats();
+        };
+    }
+    $('securityChatSearch').oninput = renderChats;
+
+    function setScope(all) {
+        $('securityScopeAll').checked = all;
+        $('securityScopeSome').checked = !all;
+    }
+
+    function syncForm() {
+        const all = $('securityScopeAll').checked;
+        $('securityChatPicker').hidden = all;
+        $('securityScopeAllCount').textContent = `Сейчас отмечено чатов: ${groups().length}.`;
+        const checked = new Set(permissionInputs().filter(i => i.checked).map(i => i.value));
+        const sends = ['messages.send', 'comments.send', 'content.publish', 'messages.delete', 'messages.trash'].some(p => checked.has(p));
+        $('securitySendBox').hidden = !sends;
+        $('securityTrashLabel').hidden = !checked.has('messages.trash');
+        $('securityVkHelp').hidden = ![...checked].some(p => p.startsWith('vk.'));
+    }
+    $('securityScopeAll').onchange = $('securityScopeSome').onchange = syncForm;
+    $('securityPermissions').onchange = syncForm;
+
+    function openForm(agent) {
+        $('securityAgentForm').reset();
+        $('securityAgentInfo').textContent = '';
+        picked.read = new Set(agent ? agent.groupIds.map(key) : []);
+        const chatIds = groups().map(g => key(g.id));
+        picked.send = new Set(agent ? agent.recipients.filter(r => chatIds.includes(key(r))).map(key) : []);
+        if (agent) {
+            $('securityAgentName').value = agent.name;
+            for (const input of permissionInputs()) input.checked = agent.permissions.includes(input.value);
+            $('securityRecipients').value = agent.recipients.filter(r => !chatIds.includes(key(r))).join(', ');
+            $('securitySendMode').value = agent.sendMode || 'allow';
+            $('securityTrashChat').value = agent.trashChatId || '';
+            $('securityDays').value = Math.min(365, Math.max(1, Math.ceil((agent.expiresAt - Date.now()) / 86400000)));
+            setScope(!!agent.allChats);
+        } else applyPreset('telegram');
+        editingAgent = agent || null;
+        $('securityAgentFormTitle').textContent = agent ? 'Изменить ключ: ' + agent.name : 'Новый ключ';
+        $('securityAgentSubmit').textContent = agent ? 'Сохранить изменения' : 'Выдать ключ';
+        $('securityAgentEditNote').hidden = !agent;
+        $('securityPresets').hidden = !!agent;
+        $('securityChatSearch').value = '';
+        sortChats();
+        renderChats();
+        syncForm();
+        $('securityAgentPanel').hidden = false;
+        $('securityAgentPanel').scrollIntoView({behavior: 'smooth', block: 'start'});
+        $('securityAgentName').focus({preventScroll: true});
+    }
+
+    function closeForm() {
+        $('securityAgentForm').reset();
+        $('securityAgentPanel').hidden = true;
+        editingAgent = null;
+    }
+
+    $('securityAgentNew').onclick = () => openForm(null);
+    $('securityAgentCancel').onclick = closeForm;
 
     function options(select, values) {
-        const chosen = selected(select);
+        const chosen = select.value;
         select.replaceChildren(...values.map(([value, title]) => {
             const o = node('option', title);
             o.value = value;
-            o.selected = chosen.includes(value);
+            o.selected = chosen === value;
             return o;
         }));
+    }
+
+    const titleOf = id => {
+        const chat = groups().find(g => key(g.id) === key(id));
+        return chat ? chatLabel(chat) : id === 'me' ? 'Избранное' : id;
+    };
+    const short = list => list.length <= 3 ? list.join(', ') : list.slice(0, 3).join(', ') + ` и ещё ${list.length - 3}`;
+    // Чаты, снятые с отметки, агенту уже недоступны: показываем их числом, а не голыми ID.
+    function chatsText(ids) {
+        const known = ids.filter(id => groups().some(g => key(g.id) === key(id))).map(titleOf), gone = ids.length - known.length;
+        return [known.length ? short(known) : '', gone ? `${gone} не отмечены в «Чатах»` : ''].filter(Boolean).join('; ') || 'нет';
+    }
+
+    function instructionsText(agent) {
+        return [
+            `Работай с AIANT Monitor через API: ${location.origin}/v1.`,
+            `Сначала прочитай GET ${location.origin}/v1/help — описание доступно без токена. Твой ID: ${agent.id}.`,
+            agent.tokenless
+                ? 'Для этого агента владелец включил доступ без токена. Не передавай Authorization.'
+                : 'Используй ранее выданный ключ этого агента из своего защищённого хранилища в заголовке Authorization: Bearer <ключ>. Если ключ недоступен или API отвечает 401, сообщи об этом владельцу.',
+            findHint,
+            'Выполняй только назначенную работу; публикация и отправка — только по прямому поручению владельца.',
+            ...(agent.permissions.some(p => p.startsWith('vk.')) ? [vkHint] : [])
+        ].join('\n');
+    }
+
+    function agentCard(agent) {
+        const card = node('article', undefined, 'agent-card'), head = node('div', undefined, 'agent-card-head');
+        const days = Math.ceil((agent.expiresAt - Date.now()) / 86400000), expired = !agent.tokenless && days <= 0;
+        const until = node('span', agent.tokenless ? 'без токена' : expired ? 'срок истёк' : `до ${new Date(agent.expiresAt).toLocaleDateString('ru-RU')}`,
+            'badge' + (expired ? ' bad' : days <= 7 && !agent.tokenless ? ' warn' : ''));
+        head.append(node('strong', agent.name), until);
+        const facts = node('dl', undefined, 'agent-facts');
+        const fact = (term, value) => facts.append(node('dt', term), node('dd', value));
+        const chatIds = groups().map(g => key(g.id));
+        if (agent.tokenless || agent.allChats) fact('Чаты', `все отмеченные в «Чатах» (${groups().length}), новые подключаются сами`);
+        else {
+            fact('Читать', chatsText(agent.groupIds));
+            // Числовые ID без username считаем чатами, даже если их сняли с отметки.
+            const isChat = r => chatIds.includes(key(r)) || /^-?\d+$/.test(r);
+            const sendChats = agent.recipients.filter(isChat);
+            if (sendChats.length) fact('Писать', chatsText(sendChats));
+            const extra = agent.recipients.filter(r => !isChat(r));
+            if (extra.length) fact('Адресаты', short(extra.map(titleOf)));
+        }
+        const sendModes = {ask: 'спрашивать меня', deny: 'запрещена', allow: 'без подтверждения'};
+        if (!agent.tokenless && agent.permissions.some(p => ['messages.send', 'content.publish', 'messages.delete', 'messages.trash'].includes(p))) fact('Отправка', sendModes[agent.sendMode || 'allow']);
+        if (agent.trashChatId) fact('Корзина', titleOf(agent.trashChatId));
+        const chips = node('div', undefined, 'agent-perms');
+        for (const p of agent.permissions) chips.append(node('span', permissions[p] || p, p.startsWith('vk.') ? 'vk' : ''));
+        card.append(head, facts, chips);
+
+        const actions = node('div', undefined, 'agent-actions'), instructions = node('div', undefined, 'agent-instructions');
+        instructions.hidden = true;
+        const prompt = node('textarea');
+        prompt.readOnly = true;
+        prompt.rows = 6;
+        prompt.value = instructionsText(agent);
+        prompt.setAttribute('aria-label', 'Инструкция для нового чата с агентом');
+        const copy = node('button', 'Скопировать', 'small'), copied = node('span');
+        copied.setAttribute('role', 'status');
+        copy.type = 'button';
+        copy.onclick = () => action(async () => {
+            copied.textContent = '';
+            await navigator.clipboard.writeText(prompt.value);
+            copied.textContent = 'Скопировано.';
+        });
+        instructions.append(node('p', 'Вставьте в новый чат с агентом. Ключ в инструкции не нужен: агент берёт его из своего хранилища.', 'muted'), prompt, copy, copied);
+        const toggle = node('button', 'Инструкция', 'secondary small');
+        toggle.setAttribute('aria-expanded', 'false');
+        toggle.onclick = () => {
+            instructions.hidden = !instructions.hidden;
+            toggle.setAttribute('aria-expanded', String(!instructions.hidden));
+        };
+        if (agent.tokenless) {
+            actions.append(toggle, node('small', 'Отключается в блоке «Доступ без токена» ниже.'));
+            card.append(actions, instructions);
+            return card;
+        }
+        const edit = node('button', expired ? 'Продлить' : 'Изменить права', 'secondary small');
+        edit.onclick = () => openForm(agent);
+        const reissue = node('button', 'Перевыпустить', 'secondary small');
+        confirmClick(reissue, 'Старый ключ перестанет работать. Перевыпустить?', () => action(async () => {
+            reissue.disabled = true;
+            try {
+                const result = await api('agents/' + agent.id + '/reissue', {});
+                showIssued(result);
+                await refresh();
+                $('securityIssued').scrollIntoView({behavior: 'smooth'});
+            } finally {
+                reissue.disabled = false;
+            }
+        }));
+        const revoke = node('button', 'Отозвать', 'secondary small danger-text');
+        confirmClick(revoke, 'Отозвать ключ?', () => action(async () => {
+            await api('agents/' + agent.id + '/revoke', {});
+            await refresh();
+        }));
+        actions.append(...(expired ? [edit, revoke] : [edit, toggle, reissue, revoke]));
+        card.append(actions, instructions);
+        return card;
     }
 
     async function refresh() {
@@ -115,80 +350,18 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
         $('securityTokenless').checked = status.tokenlessAccess;
         $('securityTokenlessInfo').textContent = status.tokenlessAccess ? 'Включено: все операции в выбранных чатах доступны без токена.' : 'Выключено: агентам требуется токен.';
         $('protectionStatus').textContent = status.storageMode === 'protected' ? 'Файлы зашифрованы. Приёмка подписи и Keychain ещё не подтверждена.' : 'Режим разработки: файлы не зашифрованы. Другие приложения этого пользователя могут их прочитать.';
-        options($('securityChats'), groups().map(g => [g.id, g.title || g.id]));
-        options($('securitySendChats'), groups().map(g => [g.id, g.title || g.id]));
-        options($('securityTrashChat'), [['', 'не задана'], ...groups().map(g => [g.id, g.title || g.id])]);
+        options($('securityTrashChat'), [['', 'не задана'], ...groups().map(g => [g.id, chatLabel(g)])]);
         options($('grantChat'), [['manual', 'Ручной текст и публичные источники'], ...groups().map(g => [g.id, g.title || g.id])]);
         options($('grantAgent'), agents.filter(a => a.expiresAt > Date.now()).map(a => [a.id, a.name]));
-        $('securityAgents').replaceChildren();
-        for (const agent of agents) {
-            const row = node('div'),
-                label = node('p', `${agent.name} · ${agent.permissions.map(p => permissions[p]).join(', ')} · до ${new Date(agent.expiresAt).toLocaleDateString('ru-RU')}`);
-            row.append(label, node('small', 'ID: ' + agent.id));
-            const resume = node('button', 'Инструкция для нового чата');
-            resume.className = 'secondary small';
-            const instructions = node('div');
-            instructions.hidden = true;
-            const prompt = node('textarea'), promptLabel = node('label', 'Инструкция без ключа');
-            prompt.readOnly = true;
-            prompt.rows = 6;
-            prompt.value = [
-                `Работай с AIANT Monitor через API: ${location.origin}/v1.`,
-                `Сначала прочитай GET ${location.origin}/v1/help — описание доступно без токена. Твой ID: ${agent.id}.`,
-                agent.tokenless
-                    ? 'Для этого агента владелец включил доступ без токена. Не передавай Authorization.'
-                    : 'Используй ранее выданный ключ этого агента из своего защищённого хранилища в заголовке Authorization: Bearer <ключ>. Если ключ недоступен или API отвечает 401, сообщи об этом владельцу.',
-                'Выполняй только назначенную работу; публикация и отправка — только по прямому поручению владельца.',
-                ...(agent.permissions.some(p => p.startsWith('vk.')) ? [vkHint] : [])
-            ].join('\n');
-            promptLabel.append(prompt);
-            const copy = node('button', 'Скопировать инструкцию'), copied = node('span');
-            copy.className = 'secondary small';
-            copied.setAttribute('role', 'status');
-            copy.onclick = () => action(async () => {
-                copied.textContent = '';
-                await navigator.clipboard.writeText(prompt.value);
-                copied.textContent = 'Скопировано.';
-            });
-            instructions.append(promptLabel, copy, copied);
-            resume.setAttribute('aria-expanded', 'false');
-            resume.onclick = () => {
-                instructions.hidden = !instructions.hidden;
-                resume.setAttribute('aria-expanded', String(!instructions.hidden));
-            };
-            row.append(resume, instructions);
-            if (agent.tokenless) {
-                label.textContent = agent.name + ' · все операции в текущих выбранных чатах · отключается чекбоксом выше';
-                $('securityAgents').append(row);
-                continue;
-            }
-            const edit = node('button', 'Изменить');
-            edit.className = 'secondary small';
-            edit.onclick = () => editAgent(agent);
-            row.append(edit);
-            const reissue = node('button', 'Перевыпустить');
-            reissue.className = 'secondary small';
-            confirmClick(reissue, 'Старый ключ перестанет работать. Перевыпустить?', () => action(async () => {
-                reissue.disabled = true;
-                try {
-                    const result = await api('agents/' + agent.id + '/reissue', {});
-                    showIssued(result);
-                    await refresh();
-                    $('securityIssued').scrollIntoView({behavior: 'smooth'});
-                } finally {
-                    reissue.disabled = false;
-                }
-            }));
-            row.append(reissue);
-            const b = node('button', 'Отозвать');
-            b.className = 'secondary small';
-            confirmClick(b, 'Отозвать ключ?', () => action(async () => {
-                await api('agents/' + agent.id + '/revoke', {});
-                await refresh();
-            }));
-            row.append(b);
-            $('securityAgents').append(row);
-        }
+        const live = a => a.tokenless || a.expiresAt > Date.now();
+        const newest = (a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
+        const cards = agents.filter(live).sort(newest).map(agentCard);
+        if (!cards.length) cards.push(node('p', 'Действующих ключей нет. Нажмите «Новый ключ»: шаблон «Помощник в Telegram» даёт агенту читать и писать во все отмеченные чаты с вашим подтверждением.', 'muted'));
+        $('securityAgents').replaceChildren(...cards);
+        const expired = agents.filter(a => !live(a)).sort(newest);
+        $('securityExpired').hidden = !expired.length;
+        $('securityExpiredTitle').textContent = `Истёкшие ключи: ${expired.length}`;
+        $('securityExpiredList').replaceChildren(...expired.map(agentCard));
         $('securityGrants').replaceChildren();
         for (const grant of status.grants) {
             const row = node('div');
@@ -202,8 +375,11 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
             row.append(b);
             $('securityGrants').append(row);
         }
-        $('securityProposals').replaceChildren();
-        for (const proposal of proposals.proposals.filter(p => p.status === 'pending')) $('securityProposals').append(proposalRow(proposal));
+        const pending = proposals.proposals.filter(p => p.status === 'pending');
+        $('securityProposals').replaceChildren(...pending.map(proposalRow));
+        if (!pending.length) $('securityProposals').append(node('p', 'Новых предложений нет.', 'muted'));
+        $('securityProposalsCount').textContent = pending.length ? String(pending.length) : '';
+        $('securityProposalsCount').hidden = !pending.length;
         return agents;
     }
 
@@ -261,81 +437,61 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
         return row;
     }
 
-    // The issue form doubles as the edit form; editingAgent switches it between the two.
+    // The panel form doubles as the edit form; editingAgent switches it between the two.
     let editingAgent = null;
 
     function showIssued(result) {
         $('securityIssued').hidden = false;
-        const {agent} = result, title = id => {
-            const chat = groups().find(g => g.id.toLowerCase() === id);
-            return chat ? `${chat.title || id} (${id})` : id;
-        };
+        const {agent} = result;
+        const chatIds = groups().map(g => key(g.id));
+        const chats = agent.allChats
+            ? ['Чаты: все, которые я отметил в Monitor. Актуальный список — GET /v1/groups.']
+            : [`Чаты для чтения: ${agent.groupIds.map(titleOf).join(', ') || 'нет'}`,
+                `Куда можно отправлять: ${agent.recipients.map(r => chatIds.includes(key(r)) ? titleOf(r) : r).join(', ') || 'нет'}`];
         $('securityKey').value = [
             `API: ${location.origin}/v1`,
             `Authorization: Bearer ${result.key}`,
             `ID агента: ${agent.id}`,
             `Права: ${agent.permissions.join(', ')}`,
-            `Чаты для чтения: ${agent.groupIds.map(title).join(', ') || 'нет'}`,
-            `Куда можно отправлять: ${agent.recipients.map(title).join(', ') || 'нет'}`,
-            ...(agent.trashChatId ? [`Чат-корзина: ${title(agent.trashChatId.toLowerCase())}`] : []),
+            ...chats,
+            ...(agent.allChats && agent.recipients.length ? [`Ещё адресаты: ${agent.recipients.join(', ')}`] : []),
+            ...(agent.trashChatId ? [`Чат-корзина: ${titleOf(agent.trashChatId)}`] : []),
             'Сначала прочитай GET /v1/help. claimToken обязателен для результата задачи. Не публикуй без моего задания. Ключ показывается только сейчас; сохрани его в своём защищённом хранилище.',
+            findHint,
             ...(agent.permissions.some(p => p.startsWith('vk.')) ? [vkHint] : [])
         ].join('\n');
     }
 
-    function setEditing(agent) {
-        editingAgent = agent;
-        $('securityAgentFormTitle').textContent = agent ? 'Изменить ключ: ' + agent.name : 'Выдать ключ агенту';
-        $('securityAgentSubmit').textContent = agent ? 'Сохранить изменения' : 'Выдать ключ';
-        $('securityAgentEditNote').hidden = $('securityAgentCancel').hidden = !agent;
-    }
-
-    function editAgent(agent) {
-        $('securityAgentForm').reset();
-        $('securityAgentInfo').textContent = '';
-        $('securityAgentName').value = agent.name;
-        for (const input of $('securityPermissions').querySelectorAll('input')) input.checked = agent.permissions.includes(input.value);
-        for (const option of $('securityChats').options) option.selected = agent.groupIds.includes(option.value);
-        // Send chats are stored as recipients; the rest (usernames, other IDs) stays in the text field.
-        const chatIds = groups().map(g => g.id.toLowerCase());
-        for (const option of $('securitySendChats').options) option.selected = agent.recipients.includes(option.value.toLowerCase());
-        $('securityRecipients').value = agent.recipients.filter(r => !chatIds.includes(r)).join(', ');
-        $('securitySendMode').value = agent.sendMode || 'allow';
-        $('securityTrashChat').value = agent.trashChatId || '';
-        $('securityDays').value = Math.min(365, Math.max(1, Math.ceil((agent.expiresAt - Date.now()) / 86400000)));
-        setEditing(agent);
-        $('securityAgentDetails').open = true;
-        $('securityAgentForm').scrollIntoView({behavior: 'smooth'});
-    }
-
-    $('securityAgentCancel').onclick = () => {
-        $('securityAgentForm').reset();
-        setEditing(null);
-    };
     $('securityAgentForm').onsubmit = e => {
         e.preventDefault();
         action(async () => {
+            const all = $('securityScopeAll').checked;
+            const permissionsChosen = permissionInputs().filter(i => i.checked).map(i => i.value);
+            if (!permissionsChosen.length) throw new Error('Отметьте хотя бы одно право.');
+            const sendChats = all ? [] : groups().filter(g => picked.send.has(key(g.id))).map(g => g.id);
             const body = {
                 name: $('securityAgentName').value,
-                permissions: [...$('securityPermissions').querySelectorAll('input:checked')].map(i => i.value),
-                groupIds: selected($('securityChats')),
-                recipients: [...selected($('securitySendChats')), ...$('securityRecipients').value.split(/[\n,]/).map(s => s.trim()).filter(Boolean)],
+                permissions: permissionsChosen,
+                allChats: all,
+                groupIds: all ? [] : groups().filter(g => picked.read.has(key(g.id))).map(g => g.id),
+                recipients: [...sendChats, ...$('securityRecipients').value.split(/[\n,]/).map(s => s.trim()).filter(Boolean)],
                 sendMode: $('securitySendMode').value,
                 trashChatId: $('securityTrashChat').value || null,
                 expiresAt: Date.now() + Number($('securityDays').value) * 86400000
             };
             if (editingAgent) {
                 await api('agents/' + editingAgent.id, body);
-                $('securityAgentForm').reset();
-                setEditing(null);
-                $('securityAgentInfo').textContent = 'Права ключа обновлены.';
+                closeForm();
                 await refresh();
+                $('securityAgentsInfo').textContent = 'Права обновлены. Ключ прежний, агенту ничего пересылать не нужно.';
                 return;
             }
             const result = await api('agents', body);
+            closeForm();
             showIssued(result);
             await refresh();
-        });
+            $('securityIssued').scrollIntoView({behavior: 'smooth'});
+        }, 'securityAgentInfo');
     };
     $('ownerPasswordForm').onsubmit = e => {
         e.preventDefault();

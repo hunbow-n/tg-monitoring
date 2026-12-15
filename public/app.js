@@ -150,8 +150,8 @@ function changed(name, data) {
 }
 
 // ---- Вкладки и первые шаги ----
-const TABS = ['findings', 'rules', 'chats', 'content', 'vk', 'outgoing', 'tools', 'settings'];
-const ALIASES = {connection: 'settings', agents: 'settings', llmBox: 'settings', read: 'chats'};
+const TABS = ['findings', 'rules', 'chats', 'content', 'vk', 'outgoing', 'tools', 'agents', 'settings'];
+const ALIASES = {connection: 'settings', llmBox: 'settings', read: 'chats'};
 let activeTab = '';
 
 function showTab() {

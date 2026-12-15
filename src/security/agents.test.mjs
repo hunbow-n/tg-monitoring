@@ -171,3 +171,31 @@ test('Удаление в корзину требует чат-корзину и
     assert.equal(agent.trashChatId, '-100999');
     assert.equal(registry.issue({...base, permissions: ['messages.send']}).agent.trashChatId, null);
 });
+
+test('allChats key follows the live selection for reading and sending', async () => {
+    const {createAgents} = await import('./agents.mjs');
+    let selected = ['1'];
+    const state = {};
+    const registry = createAgents({state, persist() {}, selection: () => selected,
+        selectedRecipients: () => selected.includes('1') ? ['me'] : []});
+    const issued = registry.issue({name: 'Helper', permissions: ['history.read', 'messages.send'], allChats: true,
+        groupIds: ['1'], recipients: ['@friend'], expiresAt: Date.now() + 86400000});
+    assert.equal(issued.agent.allChats, true);
+    assert.deepEqual(issued.agent.groupIds, []);
+    let principal = registry.authenticate(issued.key);
+    registry.authorize(principal, {operation: 'history.read', groupId: '1'});
+    registry.authorize(principal, {operation: 'messages.send', recipient: '1'});
+    registry.authorize(principal, {operation: 'messages.send', recipient: 'me'});
+    registry.authorize(principal, {operation: 'messages.send', recipient: '@friend'});
+    selected = ['1', '2'];
+    registry.authorize(principal, {operation: 'messages.send', recipient: '2'});
+    assert.deepEqual(registry.authenticate(issued.key).groupIds, ['1', '2']);
+    selected = ['2'];
+    assert.throws(() => registry.authorize(principal, {operation: 'history.read', groupId: '1'}));
+    assert.throws(() => registry.authorize(principal, {operation: 'messages.send', recipient: 'me'}));
+    assert.throws(() => registry.authorize(principal, {operation: 'messages.delete', groupId: '2'}));
+    registry.update(issued.agent.id, {name: 'Helper', permissions: ['history.read'], allChats: false, groupIds: ['2'], expiresAt: Date.now() + 86400000});
+    principal = registry.authenticate(issued.key);
+    assert.throws(() => registry.authorize(principal, {operation: 'messages.send', recipient: '2'}));
+    assert.throws(() => registry.issue({name: 'x', permissions: ['history.read'], allChats: 'yes', groupIds: [], expiresAt: Date.now() + 1000}));
+});

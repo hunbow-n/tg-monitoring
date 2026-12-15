@@ -17,13 +17,20 @@ export function createAgents({state, persist, selection = () => [], selectedReci
         recipients: [...new Set([...selection(), ...selectedRecipients()].map(recipientKey))],
         trashChatId: null, expiresAt: now() + 365 * 86400000
     } : null;
-    const active = id => id === TOKENLESS_AGENT_ID ? tokenlessAgent() : state.agents.find(a => a.id === id && a.expiresAt > now());
+    // allChats: the key follows the owner's live selection, so a newly selected chat needs no key change.
+    const expand = agent => agent && agent.allChats ? {
+        ...agent, groupIds: [...selection()],
+        recipients: [...new Set([...selection(), ...selectedRecipients(), ...agent.recipients].map(recipientKey))]
+    } : agent;
+    const active = id => id === TOKENLESS_AGENT_ID ? tokenlessAgent() : expand(state.agents.find(a => a.id === id && a.expiresAt > now()));
     const publicAgent = ({keyHash, ...agent}) => agent;
 
     function scope(input) {
         if (typeof input.name !== 'string' || !input.name.trim() || input.name.length > 80) throw new Error('Укажите имя агента до 80 символов.');
         if (!Array.isArray(input.permissions) || !input.permissions.length || input.permissions.some(p => !AGENT_PERMISSIONS.includes(p))) throw new Error('Укажите допустимые полномочия.');
-        if (!Array.isArray(input.groupIds) || input.groupIds.some(id => !selection().includes(id))) throw new Error('Выберите разрешённые чаты.');
+        if (input.allChats !== undefined && typeof input.allChats !== 'boolean') throw new Error('allChats: true или false.');
+        const allChats = input.allChats === true, groupIds = allChats ? [] : input.groupIds;
+        if (!Array.isArray(groupIds) || groupIds.some(id => !selection().includes(id))) throw new Error('Выберите разрешённые чаты.');
         if (!Number.isSafeInteger(input.expiresAt) || input.expiresAt <= now() || input.expiresAt > now() + 366 * 86400000) throw new Error('Срок ключа: не позднее года.');
         const recipients = input.recipients || [];
         if (!Array.isArray(recipients) || recipients.some(r => !recipientKey(r))) throw new Error('Некорректные адресаты.');
@@ -36,7 +43,8 @@ export function createAgents({state, persist, selection = () => [], selectedReci
             trashChatId,
             name: input.name.trim(),
             permissions: [...new Set(input.permissions)],
-            groupIds: [...new Set(input.groupIds)],
+            allChats,
+            groupIds: [...new Set(groupIds)],
             recipients: [...new Set(recipients.map(recipientKey))],
             sendMode: input.sendMode ?? 'allow',
             expiresAt: input.expiresAt
@@ -64,7 +72,8 @@ export function createAgents({state, persist, selection = () => [], selectedReci
             if (key === undefined) return tokenlessAgent();
             if (typeof key !== 'string' || !/^[a-f0-9]{64}$/.test(key)) return null;
             const digest = hash(key);
-            return state.agents.find(a => active(a.id) && a.keyHash.length === digest.length && timingSafeEqual(Buffer.from(a.keyHash), Buffer.from(digest))) || null;
+            const found = state.agents.find(a => active(a.id) && a.keyHash.length === digest.length && timingSafeEqual(Buffer.from(a.keyHash), Buffer.from(digest)));
+            return found ? active(found.id) : null;
         },
         issue(input) {
             const key = randomBytes(32).toString('hex'),

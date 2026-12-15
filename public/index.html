@@ -24,6 +24,7 @@
         <a href="#vk" data-tab="vk">ВКонтакте <span id="vkBadge" class="badge" hidden></span></a>
         <a href="#outgoing" data-tab="outgoing">Отправка</a>
         <a href="#tools" data-tab="tools">Сервис</a>
+        <a href="#agents" data-tab="agents">Агенты</a>
         <a href="#settings" data-tab="settings">Настройки</a>
     </nav>
 </header>
@@ -346,7 +347,7 @@
                     <button id="csClose" type="button" class="secondary">Закрыть</button>
                     <span id="csInfo" role="status"></span></div>
             </form>
-            <p class="muted">Ключи и разрешения агентам выдаются в Настройках → Безопасность и доступ. Для сценария
+            <p class="muted">Ключи и разрешения агентам выдаются во вкладке «Агенты». Для сценария
                 выберите агента ниже.</p>
         </section>
     </div>
@@ -468,6 +469,139 @@
         </section>
     </div>
 
+    <!-- ===== Агенты ===== -->
+    <div class="tab" data-tab="agents">
+        <section id="agents">
+            <div class="head-row">
+                <h2>Доступ агентов</h2>
+                <div class="head-actions">
+                    <button id="securityRefresh" class="secondary small">Обновить</button>
+                    <button id="securityAgentNew">Новый ключ</button>
+                </div>
+            </div>
+            <p class="muted lead">Ключ даёт ИИ-агенту (Claude Code, Codex и другим) доступ к вашему Telegram через локальный API.
+                Агент видит только чаты, отмеченные в разделе «Чаты». С правами «все отмеченные чаты» новый чат
+                становится доступен сразу: достаточно отметить его, ключ менять не нужно.</p>
+            <span id="securityAgentsInfo" role="status"></span>
+            <div id="securityIssued" class="issued" hidden>
+                <p><strong>Ключ выдан.</strong> Скопируйте инструкцию и отправьте агенту сейчас: повторно ключ не показывается.</p>
+                <textarea id="securityKey" rows="9" readonly autocomplete="off" aria-label="Инструкция с ключом"></textarea>
+                <button id="securityKeyCopy">Скопировать</button>
+                <button id="securityKeyHide" class="secondary">Скрыть и очистить</button>
+            </div>
+            <div id="securityAgents" class="agent-list"></div>
+            <details class="more" id="securityExpired" hidden>
+                <summary id="securityExpiredTitle">Истёкшие ключи</summary>
+                <p class="muted">Не работают. «Продлить» возвращает ключ с прежними правами, «Отозвать» удаляет его совсем.</p>
+                <div id="securityExpiredList" class="agent-list"></div>
+            </details>
+        </section>
+
+        <section id="securityAgentPanel" hidden>
+            <form id="securityAgentForm">
+                <div class="head-row"><h2 id="securityAgentFormTitle">Новый ключ</h2></div>
+                <p id="securityAgentEditNote" class="muted" hidden>Ключ останется прежним, агенту ничего пересылать не нужно. Новые права действуют сразу.</p>
+                <div id="securityPresets" class="presets" role="group" aria-label="Шаблон прав">
+                    <span class="muted">Шаблон:</span>
+                    <button type="button" class="secondary small" data-preset="telegram">Помощник в Telegram</button>
+                    <button type="button" class="secondary small" data-preset="reader">Только чтение</button>
+                    <button type="button" class="secondary small" data-preset="content">Подготовка постов</button>
+                </div>
+                <div class="agent-form-top">
+                    <label>Имя агента<input id="securityAgentName" maxlength="80" required placeholder="Claude Code на ноутбуке"></label>
+                    <label>Срок, дней<input id="securityDays" type="number" min="1" max="365" value="90" required></label>
+                </div>
+
+                <h3>Что можно делать</h3>
+                <div id="securityPermissions" class="perm-groups">
+                    <fieldset id="permTelegram"><legend>Telegram</legend></fieldset>
+                    <fieldset id="permContent"><legend>Разбор и контент</legend></fieldset>
+                    <fieldset id="permVk"><legend>ВКонтакте</legend>
+                        <details class="more" id="securityVkHelp" hidden>
+                            <summary>Что сможет агент во ВКонтакте</summary>
+                            <ul class="muted">
+                                <li>Можно: посты сразу и по расписанию, фото из альбома группы, ответы на новые комментарии и сообщения от имени группы, чтение диалогов группы.</li>
+                                <li>Картинки загружаете в альбом группы вы, агент видит их в библиотеке.</li>
+                                <li>Нельзя (ограничение VK): удалять и править посты, читать старые посты и комментарии, писать первым.</li>
+                                <li>События видны, пока Monitor запущен. Правила агент прочитает в <code>/v1/help</code>.</li>
+                            </ul>
+                        </details>
+                    </fieldset>
+                </div>
+
+                <h3>В каких чатах Telegram</h3>
+                <div class="scope">
+                    <label class="radio"><input id="securityScopeAll" type="radio" name="chatScope" value="all">
+                        <span>Во всех отмеченных чатах<small id="securityScopeAllCount"></small><small>Новый чат, отмеченный в разделе «Чаты», станет доступен агенту сразу.</small></span></label>
+                    <label class="radio"><input id="securityScopeSome" type="radio" name="chatScope" value="some">
+                        <span>Только в выбранных<small>Для каждого чата отдельно: читать и писать.</small></span></label>
+                </div>
+                <div id="securityChatPicker" class="chat-pick" hidden>
+                    <div class="chat-pick-bar">
+                        <input id="securityChatSearch" type="search" placeholder="Найти чат" aria-label="Найти чат">
+                        <button id="securityPickReadAll" type="button" class="secondary small">Читать все</button>
+                        <button id="securityPickSendAll" type="button" class="secondary small">Писать во все</button>
+                        <button id="securityPickNone" type="button" class="secondary small">Снять все</button>
+                    </div>
+                    <p id="securityChatCount" class="muted" role="status"></p>
+                    <div id="securityChatList" class="chat-pick-list"></div>
+                </div>
+
+                <div id="securitySendBox">
+                    <h3>Отправка и удаление</h3>
+                    <div class="agent-form-top">
+                        <label>Перед отправкой, публикацией и удалением<select id="securitySendMode">
+                            <option value="ask" selected>Спрашивать меня в «Журнале отправки»</option>
+                            <option value="allow">Не спрашивать</option>
+                            <option value="deny">Запретить</option>
+                        </select></label>
+                        <label id="securityTrashLabel">Чат-корзина для «Удалять в корзину»<select id="securityTrashChat"></select></label>
+                    </div>
+                    <label>Другие адресаты: username или ID через запятую, если их нет среди отмеченных чатов<textarea id="securityRecipients" rows="2" placeholder="@username, 123456789"></textarea></label>
+                </div>
+
+                <div class="actions">
+                    <button id="securityAgentSubmit">Выдать ключ</button>
+                    <button id="securityAgentCancel" type="button" class="secondary">Отмена</button>
+                    <span id="securityAgentInfo" role="status"></span>
+                </div>
+            </form>
+        </section>
+
+        <section>
+            <h2>Доступ без токена</h2>
+            <label class="check"><input id="securityTokenless" type="checkbox"><span>Разрешить агентам API без токена</span></label>
+            <p class="muted">По умолчанию выключено. Любой процесс на этом компьютере получит все права в отмеченных
+                чатах: чтение, отправку, удаление и управление топиками. Проверить, что агент действует по вашему
+                поручению, без токена невозможно. Удобнее выдать ключ с правами «во всех отмеченных чатах».</p>
+            <span id="securityTokenlessInfo" role="status"></span>
+        </section>
+
+        <div class="grid">
+            <section>
+                <h2>Предложения правил <span id="securityProposalsCount" class="badge" hidden></span></h2>
+                <div id="securityProposals"></div>
+            </section>
+            <section>
+                <h2>Передача материалов</h2>
+                <p class="muted">Локальным моделям разрешение не нужно. Агенту чаты из его ключа разрешены автоматически.
+                    Здесь задаётся передача внешней модели, генератору картинок или агенту для ручного текста и
+                    публичных источников; текст из нескольких чатов требует всех разрешений.</p>
+                <form id="securityGrantForm">
+                    <label>Материалы<select id="grantChat"></select></label>
+                    <label>Получатель<select id="grantKind">
+                        <option value="model">Модель</option>
+                        <option value="image">Генератор картинок</option>
+                        <option value="agent">Агент</option>
+                    </select></label>
+                    <label>Адрес API / агент<input id="grantEndpoint" type="url" placeholder="https://provider.example/v1"><select id="grantAgent" hidden></select></label>
+                    <button>Разрешить передачу</button>
+                </form>
+                <div id="securityGrants"></div>
+            </section>
+        </div>
+    </div>
+
     <!-- ===== Настройки ===== -->
     <div class="tab" data-tab="settings">
         <div class="grid">
@@ -508,99 +642,20 @@
                 </details>
             </section>
 
-            <section id="agents">
-                <h2>Безопасность и доступ</h2>
+            <section id="securityBox">
+                <h2>Безопасность</h2>
                 <p id="protectionStatus"></p>
-                <button id="securityRefresh" class="secondary small">Обновить</button>
-                <button id="ownerRevokeAll" class="secondary small">Выйти во всех браузерах</button>
-                <fieldset>
-                    <legend>Доступ агентов без токена</legend>
-                    <label><input id="securityTokenless" type="checkbox">Разрешить агентам API без токена</label>
-                    <p class="muted">По умолчанию выключено. При включении любой локальный процесс получает все права в чатах, выбранных в разделе «Чаты»: чтение, отправку, удаление сообщений и управление топиками. Проверить, что агент действует по вашему поручению, без токена невозможно.</p>
-                    <p class="muted">Снятие выбора чата сразу закрывает к нему доступ. Выключение настройки возвращает требование токена. Вход владельца и настройки остаются защищены.</p>
-                    <span id="securityTokenlessInfo" role="status"></span>
-                </fieldset>
-                <details class="more"><summary>Пароль владельца</summary>
+                <details class="more" open><summary>Пароль владельца</summary>
                     <form id="ownerPasswordForm">
                         <input autocomplete="username" value="AIANT Monitor" hidden>
                         <label>Текущий пароль<input id="ownerPasswordCurrent" type="password" autocomplete="current-password" maxlength="256"></label>
                         <label>Новый пароль<input id="ownerPasswordNew" type="password" autocomplete="new-password" minlength="8" maxlength="256" required></label>
                         <button>Сохранить пароль</button><span id="ownerPasswordInfo" role="status"></span>
                     </form>
-                    <p class="muted">Текущий пароль не нужен, если пароль ещё не задан или вы вошли по ссылке из npm run open — так сбрасывается забытый пароль.</p>
+                    <p class="muted">Текущий пароль не нужен, если пароль ещё не задан или вы вошли по ссылке из npm run open: так сбрасывается забытый пароль.</p>
                 </details>
-                <p>Старые общие ключи отключены. Новый ключ показывается один раз. Данные, переданные внешнему агенту,
-                    обрабатываются по правилам его приложения и провайдера.</p>
-                <p class="muted">«Перевыпустить» заменяет ключ, сохраняя ID агента, права и срок действия. Старый ключ сразу перестаёт работать. Если срок истёк, сначала продлите его через «Изменить».</p>
-                <p class="muted">Для нового чата скопируйте «Инструкцию для нового чата» в карточке агента — перевыпускать ключ не нужно. Инструкция не содержит ключ: агенту нужен доступ к своему защищённому хранилищу.</p>
-                <details class="more">
-                    <summary>ВКонтакте: что сможет агент</summary>
-                    <p class="muted">Галочки «ВК: …» в ключе дают агенту работу с подключённой группой (вкладка «ВКонтакте»).
-                        Правила агент прочитает сам в <code>/v1/help</code> — объяснять ему ничего не нужно.</p>
-                    <ul class="muted">
-                        <li>Можно: посты сразу и по расписанию; фото из альбома группы; ответы на новые комментарии
-                            и сообщения от имени группы; чтение диалогов группы.</li>
-                        <li>Картинки: загружаете в альбом группы вы — агент видит их в библиотеке и выбирает сам.</li>
-                        <li>Нельзя (запрет VK): удалять и править посты, читать старые посты и комментарии,
-                            писать первым, читать чужие группы и беседы, смотреть статистику.</li>
-                        <li>Беседы с группой — только если админ беседы дал группе доступ к переписке.</li>
-                        <li>События видны, пока Monitor запущен. Отвечает агент, когда вы его запустили: сам Monitor его не будит.</li>
-                    </ul>
-                </details>
-                <details class="more" id="securityAgentDetails">
-                    <summary id="securityAgentFormTitle">Выдать ключ агенту</summary>
-                    <form id="securityAgentForm">
-                        <p id="securityAgentEditNote" class="muted" hidden>Ключ останется прежним, агенту ничего пересылать не нужно. Новые права действуют сразу.</p>
-                        <label>Имя<input id="securityAgentName" maxlength="80" required></label>
-                        <fieldset id="securityPermissions">
-                            <legend>Полномочия</legend>
-                        </fieldset>
-                        <label>Чаты для чтения<select id="securityChats" multiple></select></label>
-                        <label>Чаты для отправки<select id="securitySendChats" multiple></select></label>
-                        <label>Другие адресаты отправки (username или ID, через запятую)<textarea id="securityRecipients"
-                                                                                           rows="2"></textarea></label>
-                        <label>Отправка, публикация и удаление агентом<select id="securitySendMode">
-                            <option value="ask" selected>Спрашивать владельца</option>
-                            <option value="deny">Запретить</option>
-                            <option value="allow">Разрешить</option>
-                        </select></label>
-                        <label>Чат-корзина для «Удалять в корзину» (удалённое пересылается сюда)<select id="securityTrashChat"></select></label>
-                        <label>Срок в днях<input id="securityDays" type="number" min="1" max="365" value="30" required></label>
-                        <button id="securityAgentSubmit">Выдать ключ</button>
-                        <button id="securityAgentCancel" type="button" class="secondary" hidden>Отмена</button>
-                        <span id="securityAgentInfo" role="status"></span>
-                    </form>
-                </details>
-                <div id="securityIssued" hidden><p>Сохраните инструкцию сейчас. Повторно показать ключ нельзя.</p>
-                    <textarea id="securityKey" rows="10" readonly autocomplete="off"></textarea>
-                    <button id="securityKeyCopy">Скопировать</button>
-                    <button id="securityKeyHide" class="secondary">Скрыть и очистить</button>
-                </div>
-                <div id="securityAgents"></div>
-                <details class="more">
-                    <summary>Предложения правил</summary>
-                    <div id="securityProposals"></div>
-                </details>
-                <details class="more">
-                    <summary>Кому разрешена передача материалов</summary>
-                    <p>Локальные модели работают без разрешения передачи. Для внешнего получателя разрешение задаётся
-                        каждому чату отдельно; текст из нескольких чатов требует всех разрешений. Картинки имеют
-                        отдельное разрешение. Агенту чаты из его ключа разрешены автоматически; здесь нужно только
-                        для ручного текста и публичных источников.</p>
-                    <form id="securityGrantForm">
-                        <label>Материалы<select id="grantChat"></select></label>
-                        <label>Получатель<select id="grantKind">
-                            <option value="model">Модель</option>
-                            <option value="image">Генератор картинок</option>
-                            <option value="agent">Агент</option>
-                        </select></label>
-                        <label>Адрес API / агент<input id="grantEndpoint" type="url"
-                                                       placeholder="https://provider.example/v1"><select id="grantAgent"
-                                                                                                         hidden></select></label>
-                        <button>Разрешить передачу</button>
-                    </form>
-                    <div id="securityGrants"></div>
-                </details>
+                <button id="ownerRevokeAll" class="secondary small">Выйти во всех браузерах</button>
+                <p class="muted">Ключи агентов выдаются и меняются во вкладке <a href="#agents">«Агенты»</a>.</p>
             </section>
         </div>
 
@@ -647,8 +702,8 @@
                     </fieldset>
                     <fieldset data-worker="agent">
                         <legend>Внешний агент</legend>
-                        <p class="muted">Задачи ждут в очереди, пока агент их не заберёт. Ключ для агента выдаётся в
-                            блоке «API для ИИ-агентов» выше.</p>
+                        <p class="muted">Задачи ждут в очереди, пока агент их не заберёт. Ключ для агента выдаётся во
+                            вкладке «Агенты».</p>
                     </fieldset>
                 </div>
                 <div class="actions">
