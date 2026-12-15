@@ -1204,14 +1204,14 @@ async function init() {
     await action(loadOutbox);
     await action(loadFindings);
     await action(loadContent);
+    const loadVk = initVk({api, action, busy, toast});
+    await action(loadVk);
     setInterval(() => {
         // Фоновый опрос молчит при ошибках: недоступность сервера видна в шапке.
         if (document.hidden || !token) return;
-    const loadVk = initVk({api, action, busy, toast});
         for (const load of [loadRules, loadFindings, loadOutbox, loadContent, loadVk]) load().catch(() => {
         });
     }, 5000);
 }
 
 init();
-    await action(loadVk);
