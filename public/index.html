@@ -557,7 +557,9 @@
                         </select></label>
                         <label id="securityTrashLabel">Чат-корзина для «Удалять в корзину»<select id="securityTrashChat"></select></label>
                     </div>
-                    <label>Другие адресаты: username или ID через запятую, если их нет среди отмеченных чатов<textarea id="securityRecipients" rows="2" placeholder="@username, 123456789"></textarea></label>
+                    <label class="check"><input id="securityAnyRecipient" type="checkbox">
+                        <span>Все чаты<small>Писать и править сообщения любому человеку или чату: агент находит адресата по username, ID или телефону. Читать — только в выбранных выше чатах. Режим отправки действует.</small></span></label>
+                    <label id="securityRecipientsLabel">Другие адресаты: username или ID через запятую, если их нет среди отмеченных чатов<textarea id="securityRecipients" rows="2" placeholder="@username, 123456789"></textarea></label>
                 </div>
 
                 <div class="actions">

@@ -29,6 +29,7 @@ export function createAgents({state, persist, selection = () => [], selectedReci
         if (typeof input.name !== 'string' || !input.name.trim() || input.name.length > 80) throw new Error('Укажите имя агента до 80 символов.');
         if (!Array.isArray(input.permissions) || !input.permissions.length || input.permissions.some(p => !AGENT_PERMISSIONS.includes(p))) throw new Error('Укажите допустимые полномочия.');
         if (input.allChats !== undefined && typeof input.allChats !== 'boolean') throw new Error('allChats: true или false.');
+        if (input.anyRecipient !== undefined && typeof input.anyRecipient !== 'boolean') throw new Error('anyRecipient: true или false.');
         const allChats = input.allChats === true, groupIds = allChats ? [] : input.groupIds;
         if (!Array.isArray(groupIds) || groupIds.some(id => !selection().includes(id))) throw new Error('Выберите разрешённые чаты.');
         if (!Number.isSafeInteger(input.expiresAt) || input.expiresAt <= now() || input.expiresAt > now() + 366 * 86400000) throw new Error('Срок ключа: не позднее года.');
@@ -44,6 +45,9 @@ export function createAgents({state, persist, selection = () => [], selectedReci
             name: input.name.trim(),
             permissions: [...new Set(input.permissions)],
             allChats,
+            // «Все чаты»: писать и править можно любому чату и человеку (по username, ID или телефону),
+            // не только отмеченным. Чтение по-прежнему только в разрешённых чатах; режим отправки действует.
+            anyRecipient: input.anyRecipient === true,
             groupIds: [...new Set(groupIds)],
             recipients: [...new Set(recipients.map(recipientKey))],
             sendMode: input.sendMode ?? 'allow',
@@ -56,7 +60,7 @@ export function createAgents({state, persist, selection = () => [], selectedReci
         if (!current || !current.permissions.includes(operation)) denied();
         if (groupId && (!current.groupIds.includes(groupId) || !selection().includes(groupId))) denied();
         // Both sides normalized: also covers allow-lists stored before recipientKey existed.
-        if (recipient && !current.recipients.map(recipientKey).includes(recipientKey(recipient))) denied();
+        if (recipient && !current.anyRecipient && !current.recipients.map(recipientKey).includes(recipientKey(recipient))) denied();
         return current;
     }
 

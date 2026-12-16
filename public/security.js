@@ -107,9 +107,9 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
         }
     }
     const presets = {
-        telegram: {permissions: ['history.read', 'messages.send', 'peers.resolve'], allChats: true, sendMode: 'ask'},
-        reader: {permissions: ['history.read', 'peers.resolve'], allChats: true, sendMode: 'deny'},
-        content: {permissions: ['history.read', 'content.prepare'], allChats: false, sendMode: 'deny'}
+        telegram: {permissions: ['history.read', 'messages.send', 'peers.resolve'], allChats: true, anyRecipient: true, sendMode: 'ask'},
+        reader: {permissions: ['history.read', 'peers.resolve'], allChats: true, anyRecipient: false, sendMode: 'deny'},
+        content: {permissions: ['history.read', 'content.prepare'], allChats: false, anyRecipient: false, sendMode: 'deny'}
     };
     const permissionInputs = () => [...document.querySelectorAll('#securityPermissions input[name=permission]')];
     function applyPreset(name) {
@@ -117,6 +117,7 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
         if (!preset) return;
         for (const input of permissionInputs()) input.checked = preset.permissions.includes(input.value);
         setScope(preset.allChats);
+        $('securityAnyRecipient').checked = preset.anyRecipient;
         $('securitySendMode').value = preset.sendMode;
         syncForm();
     }
@@ -208,6 +209,7 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
             $('securityTrashChat').value = agent.trashChatId || '';
             $('securityDays').value = Math.min(365, Math.max(1, Math.ceil((agent.expiresAt - Date.now()) / 86400000)));
             setScope(!!agent.allChats);
+            $('securityAnyRecipient').checked = !!agent.anyRecipient;
         } else applyPreset('telegram');
         editingAgent = agent || null;
         $('securityAgentFormTitle').textContent = agent ? 'Изменить ключ: ' + agent.name : 'Новый ключ';
@@ -285,6 +287,7 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
             const extra = agent.recipients.filter(r => !isChat(r));
             if (extra.length) fact('Адресаты', short(extra.map(titleOf)));
         }
+        if (agent.anyRecipient) fact('Писать', 'в любой чат и любому человеку');
         const sendModes = {ask: 'спрашивать меня', deny: 'запрещена', allow: 'без подтверждения'};
         if (!agent.tokenless && agent.permissions.some(p => ['messages.send', 'content.publish', 'messages.delete', 'messages.trash'].includes(p))) fact('Отправка', sendModes[agent.sendMode || 'allow']);
         if (agent.trashChatId) fact('Корзина', titleOf(agent.trashChatId));
@@ -455,6 +458,7 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
             `Права: ${agent.permissions.join(', ')}`,
             ...chats,
             ...(agent.allChats && agent.recipients.length ? [`Ещё адресаты: ${agent.recipients.join(', ')}`] : []),
+            ...(agent.anyRecipient ? ['Писать и править можно в любой чат и любому человеку: адресат — @username, ID или телефон (проверь через GET /v1/resolve).'] : []),
             ...(agent.trashChatId ? [`Чат-корзина: ${titleOf(agent.trashChatId)}`] : []),
             'Сначала прочитай GET /v1/help. claimToken обязателен для результата задачи. Не публикуй без моего задания. Ключ показывается только сейчас; сохрани его в своём защищённом хранилище.',
             findHint,
@@ -473,6 +477,7 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
                 name: $('securityAgentName').value,
                 permissions: permissionsChosen,
                 allChats: all,
+                anyRecipient: $('securityAnyRecipient').checked,
                 groupIds: all ? [] : groups().filter(g => picked.read.has(key(g.id))).map(g => g.id),
                 recipients: [...sendChats, ...$('securityRecipients').value.split(/[\n,]/).map(s => s.trim()).filter(Boolean)],
                 sendMode: $('securitySendMode').value,

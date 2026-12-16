@@ -199,3 +199,21 @@ test('allChats key follows the live selection for reading and sending', async ()
     assert.throws(() => registry.authorize(principal, {operation: 'messages.send', recipient: '2'}));
     assert.throws(() => registry.issue({name: 'x', permissions: ['history.read'], allChats: 'yes', groupIds: [], expiresAt: Date.now() + 1000}));
 });
+
+test('«Все чаты» разрешает писать любому, но не расширяет чтение', async () => {
+    const {createAgents} = await import('./agents.mjs');
+    const state = {};
+    const registry = createAgents({state, persist() {}, selection: () => ['-100123'], now: () => 1000});
+    const base = {permissions: ['history.read', 'messages.send'], allChats: true, expiresAt: 1000 + 86400000};
+    const any = registry.issue({...base, name: 'Any', anyRecipient: true});
+    const marked = registry.issue({...base, name: 'Marked'});
+    const anyAgent = registry.authenticate(any.key), markedAgent = registry.authenticate(marked.key);
+    assert.equal(any.agent.anyRecipient, true);
+    assert.equal(marked.agent.anyRecipient, false);
+    registry.authorize(anyAgent, {operation: 'messages.send', recipient: '@olia'});
+    registry.authorize(anyAgent, {operation: 'messages.send', recipient: '5656997726'});
+    assert.throws(() => registry.authorize(markedAgent, {operation: 'messages.send', recipient: '@olia'}));
+    assert.throws(() => registry.authorize(anyAgent, {operation: 'history.read', groupId: '-100999'}));
+    assert.throws(() => registry.authorize(anyAgent, {operation: 'messages.delete', recipient: '@olia'}));
+    assert.throws(() => registry.issue({...base, name: 'Bad', anyRecipient: 'yes'}));
+});
