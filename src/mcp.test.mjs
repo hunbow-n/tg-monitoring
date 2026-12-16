@@ -37,7 +37,8 @@ test('Read-only MCP communicates with Monitor over stdio', {skip: process.platfo
         env: {MONITOR_MCP_KEY_FILE: keyFile, MONITOR_MCP_PORT: String(api.address().port)}
     }));
     const {tools} = await client.listTools();
-    assert.deepEqual(tools.map(tool => tool.name).sort(), ['list_chats', 'list_jobs', 'monitor_status', 'read_history']);
+    assert.deepEqual(tools.map(tool => tool.name).sort(),
+        ['delivery_status', 'edit_message', 'list_chats', 'list_jobs', 'monitor_status', 'read_history', 'resolve_chat', 'send_message']);
     const call = async (name, args, isError = false) => {
         const result = await client.callTool({name, arguments: args});
         assert.equal(result.isError, isError);
@@ -62,4 +63,40 @@ test('Read-only MCP communicates with Monitor over stdio', {skip: process.platfo
     api.closeAllConnections();
     await new Promise(resolve => api.close(resolve));
     assert.deepEqual(await call('monitor_status', {}, true), {status: 'api_unavailable'});
+});
+
+test('MCP takes the key from MONITOR_MCP_KEY and sends, edits and resolves through the API', {skip: process.platform === 'win32'}, async t => {
+    const key = 'b'.repeat(64);
+    const seen = [];
+    const api = createServer(async (req, res) => {
+        let raw = '';
+        for await (const chunk of req) raw += chunk;
+        if (req.headers.authorization !== `Bearer ${key}`) return res.writeHead(401).end();
+        seen.push({method: req.method, url: req.url, body: raw ? JSON.parse(raw) : null});
+        const json = data => res.writeHead(200, {'Content-Type': 'application/json'}).end(JSON.stringify(data));
+        if (req.url === '/v1/resolve?q=%40someone') return json({results: [{input: '@someone', chatId: '42', canSend: true}]});
+        if (req.url === '/v1/messages/send') return json({id: 'out-1', status: 'pending'});
+        if (req.url === '/v1/messages/edit') return json({ok: true, chatId: '42', messageId: 7});
+        if (req.url === '/v1/outbox/out-1') return json({id: 'out-1', status: 'sent', messageId: 7});
+        res.writeHead(404, {'Content-Type': 'application/json'}).end(JSON.stringify({error: 'нет'}));
+    }).listen(0, '127.0.0.1');
+    t.after(() => api.close());
+    await once(api, 'listening');
+    const client = new Client({name: 'monitor-test', version: '0.1.0'});
+    t.after(() => client.close());
+    await client.connect(new StdioClientTransport({
+        command: process.execPath,
+        args: [join(import.meta.dirname, 'mcp.mjs')],
+        env: {MONITOR_MCP_KEY: key, MONITOR_MCP_PORT: String(api.address().port)}
+    }));
+    const call = async (name, args) => JSON.parse((await client.callTool({name, arguments: args})).content[0].text);
+
+    assert.equal((await call('resolve_chat', {query: '@someone'})).results[0].chatId, '42');
+    assert.equal((await call('send_message', {recipient: '@someone', text: 'Привет', idempotencyKey: 'k1'})).id, 'out-1');
+    assert.deepEqual(seen.find(r => r.url === '/v1/messages/send').body, {recipient: '@someone', text: 'Привет', idempotencyKey: 'k1', replyToMessageId: 0});
+    assert.equal((await call('delivery_status', {id: 'out-1'})).status, 'sent');
+    await call('edit_message', {chatId: '@someone', messageId: 7, replace: [{find: 'Привет', with: 'Привет!'}]});
+    assert.deepEqual(seen.find(r => r.url === '/v1/messages/edit').body, {chatId: '@someone', messageId: 7, replace: [{find: 'Привет', with: 'Привет!'}]});
+    const bad = await client.callTool({name: 'edit_message', arguments: {chatId: '@someone', messageId: 7}});
+    assert.equal(bad.isError, true);
 });
