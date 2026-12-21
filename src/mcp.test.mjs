@@ -38,7 +38,10 @@ test('Read-only MCP communicates with Monitor over stdio', {skip: process.platfo
     }));
     const {tools} = await client.listTools();
     assert.deepEqual(tools.map(tool => tool.name).sort(),
-        ['delivery_status', 'edit_message', 'list_chats', 'list_jobs', 'monitor_status', 'read_history', 'resolve_chat', 'send_message']);
+        ['delivery_status', 'edit_message', 'instagram_comments', 'instagram_conversations', 'instagram_insights', 'instagram_media',
+            'instagram_moderate', 'instagram_private_reply', 'instagram_publication', 'instagram_publication_action', 'instagram_publish',
+            'instagram_reply_comment', 'instagram_send_message', 'instagram_status', 'list_chats', 'list_jobs', 'monitor_status',
+            'read_history', 'resolve_chat', 'send_message']);
     const call = async (name, args, isError = false) => {
         const result = await client.callTool({name, arguments: args});
         assert.equal(result.isError, isError);
@@ -99,4 +102,44 @@ test('MCP takes the key from MONITOR_MCP_KEY and sends, edits and resolves throu
     assert.deepEqual(seen.find(r => r.url === '/v1/messages/edit').body, {chatId: '@someone', messageId: 7, replace: [{find: 'Привет', with: 'Привет!'}]});
     const bad = await client.callTool({name: 'edit_message', arguments: {chatId: '@someone', messageId: 7}});
     assert.equal(bad.isError, true);
+});
+
+test('MCP publishes a reel: reads the local video, uploads raw bytes, then creates the publication', {skip: process.platform === 'win32'}, async t => {
+    const key = 'c'.repeat(64);
+    const seen = [];
+    const dir = await mkdtemp(join(tmpdir(), 'mcp-ig-'));
+    t.after(() => rm(dir, {recursive: true, force: true}));
+    const video = join(dir, 'reel.mp4'), bytes = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypmp42'), Buffer.alloc(64, 7)]);
+    await writeFile(video, bytes);
+    const api = createServer(async (req, res) => {
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        const raw = Buffer.concat(chunks);
+        seen.push({url: req.url, type: req.headers['content-type'], raw});
+        const json = data => res.writeHead(200, {'Content-Type': 'application/json'}).end(JSON.stringify(data));
+        if (req.url === '/v1/instagram/uploads') return json({id: 'up-1', size: raw.length});
+        if (req.url === '/v1/instagram/publications') return json({id: 'pub-1', status: 'queued', ...JSON.parse(raw)});
+        res.writeHead(404, {'Content-Type': 'application/json'}).end(JSON.stringify({error: 'нет'}));
+    }).listen(0, '127.0.0.1');
+    t.after(() => api.close());
+    await once(api, 'listening');
+    const client = new Client({name: 'monitor-test', version: '0.1.0'});
+    t.after(() => client.close());
+    await client.connect(new StdioClientTransport({
+        command: process.execPath,
+        args: [join(import.meta.dirname, 'mcp.mjs')],
+        env: {MONITOR_MCP_KEY: key, MONITOR_MCP_PORT: String(api.address().port)}
+    }));
+    const call = async args => client.callTool({name: 'instagram_publish', arguments: args});
+
+    const ok = await call({type: 'reel', caption: 'Новый рилс', media: [{path: video}], idempotencyKey: 'reel-1'});
+    assert.equal(ok.isError, false);
+    assert.equal(JSON.parse(ok.content[0].text).id, 'pub-1');
+    assert.equal(seen[0].type, 'video/mp4');
+    assert.deepEqual(seen[0].raw, bytes);
+    assert.deepEqual(JSON.parse(seen[1].raw), {type: 'reel', caption: 'Новый рилс', idempotencyKey: 'reel-1', media: [{uploadId: 'up-1'}]});
+    const notVideo = await call({type: 'reel', media: [{path: join(dir, 'notes.txt')}], idempotencyKey: 'reel-2'});
+    assert.equal(notVideo.isError, true);
+    assert.match(JSON.parse(notVideo.content[0].text).error, /mp4 или \.mov/);
+    assert.equal(seen.length, 2, 'чужие файлы не отправляются');
 });

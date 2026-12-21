@@ -53,6 +53,9 @@ import {createPolicy} from './security/policy.mjs';
 import {createVkClient} from './vk/api.mjs';
 import {createVk} from './vk/service.mjs';
 import {installVkRoutes} from './vk/routes.mjs';
+import {createInstagramClient} from './instagram/api.mjs';
+import {createInstagram} from './instagram/service.mjs';
+import {installInstagramRoutes} from './instagram/routes.mjs';
 
 // Корень проекта: .env, private/ и public/ лежат уровнем выше src/.
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -1226,6 +1229,18 @@ installVkRoutes({
 });
 if (vkEnvToken() && !vkState.community) vkService.connect().then(() => vkService.start(), e => logError('vk connect', e));
 else vkService.start();
+
+// Instagram: ключ и ID аккаунта из .env (INSTAGRAM_ACCESS_TOKEN, INSTAGRAM_USER_ID) или из интерфейса; хранятся только в private.
+const instagramState = read('instagram.json', {});
+const instagramEnvToken = () => protectedMode ? null : (process.env.INSTAGRAM_ACCESS_TOKEN || '').trim() || null;
+const instagramService = createInstagram({
+    state: instagramState, persist: () => save('instagram.json', instagramState), ig: createInstagramClient(),
+    uploadsDir: path.join(dir, 'instagram-uploads'), envToken: instagramEnvToken,
+    envUserId: () => (process.env.INSTAGRAM_USER_ID || '').trim() || null, log: logError
+});
+installInstagramRoutes({app, route, instagram: instagramService, audit});
+if (instagramEnvToken() && !instagramState.account) instagramService.connect().then(() => instagramService.start(), e => logError('instagram connect', e));
+else instagramService.start();
 const contentTimer = setInterval(() => {
     content.tick();
     void contentWorker.tick();
@@ -2226,3 +2241,4 @@ async function stop() {
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
     vkService.stop();
+    instagramService.stop();

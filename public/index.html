@@ -22,6 +22,7 @@
         <a href="#chats" data-tab="chats">Чаты</a>
         <a href="#content" data-tab="content">Контент <span id="contentBadge" class="badge" hidden></span></a>
         <a href="#vk" data-tab="vk">ВКонтакте <span id="vkBadge" class="badge" hidden></span></a>
+        <a href="#instagram" data-tab="instagram">Instagram</a>
         <a href="#outgoing" data-tab="outgoing">Отправка</a>
         <a href="#tools" data-tab="tools">Сервис</a>
         <a href="#agents" data-tab="agents">Агенты</a>
@@ -412,6 +413,44 @@
             <div id="vkEvents"></div>
         </section>
     </div>
+
+    <!-- ===== Instagram ===== -->
+    <div class="tab" data-tab="instagram">
+        <section id="igConnection">
+            <div class="head-row"><h2>Аккаунт Instagram</h2>
+                <button id="igRefresh" class="secondary small">Обновить</button>
+            </div>
+            <p id="igStatus" class="muted">Загрузка…</p>
+            <form id="igConnectForm">
+                <label>Ключ доступа<input id="igToken" type="password" autocomplete="off" placeholder="EAA…"></label>
+                <label>ID аккаунта Instagram<input id="igUserId" inputmode="numeric" autocomplete="off" placeholder="1784…"></label>
+                <p class="muted">Ключ и ID берутся в панели разработчика Meta: «Сценарии использования» → Instagram API →
+                    «API setup with Unified login» → «Сгенерируйте маркеры доступа». Нужен профессиональный аккаунт.
+                    Можно задать в .env (INSTAGRAM_ACCESS_TOKEN, INSTAGRAM_USER_ID) — тогда поля оставьте пустыми.
+                    Ключ хранится только в private.</p>
+                <div class="actions">
+                    <button id="igConnect">Подключить</button>
+                    <button id="igDisconnect" type="button" class="secondary" hidden>Отключить</button>
+                    <span id="igConnectInfo" role="status"></span></div>
+            </form>
+            <details class="more">
+                <summary>Что умеет агент в Instagram</summary>
+                <p class="muted">Публиковать рилсы, фото, карусели и сторис сразу или по расписанию, отвечать на комментарии,
+                    скрывать и удалять их, писать в Директ автору комментария, читать статистику. Удалить или поправить
+                    опубликованное можно только в приложении Instagram. Картинки Instagram берёт по публичной ссылке,
+                    видео агент загружает с этого компьютера. Права выдаются во вкладке «Агенты».</p>
+            </details>
+        </section>
+        <section id="igPublicationsBox" hidden>
+            <h2>Публикации через Monitor</h2>
+            <div id="igPublications"></div>
+        </section>
+        <section id="igMediaBox" hidden>
+            <h2>Последние публикации аккаунта</h2>
+            <p class="muted">Нажмите «Обновить», чтобы загрузить.</p>
+            <div id="igMedia"></div>
+        </section>
+    </div>
     <div class="tab" data-tab="outgoing">
         <section>
             <h2>Сообщение от вашего аккаунта</h2>
@@ -527,6 +566,7 @@
                             </ul>
                         </details>
                     </fieldset>
+                    <fieldset id="permInstagram"><legend>Instagram</legend></fieldset>
                 </div>
 
                 <h3>В каких чатах Telegram</h3>

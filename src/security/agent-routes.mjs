@@ -1,5 +1,6 @@
 import {mergeProvenance} from './policy.mjs';
 import {vkOperation} from '../vk/routes.mjs';
+import {instagramOperation} from '../instagram/routes.mjs';
 
 const deny = () => {
     throw Object.assign(new Error('Объект не найден или назначен другому агенту.'), {httpStatus: 403});
@@ -12,6 +13,9 @@ export function operationFor(req) {
     const vk = vkOperation(p, m);
     if (vk) return vk;
     if (vk === undefined) throw Object.assign(new Error(unknownMethod), {httpStatus: 404});
+    const instagram = instagramOperation(p, m);
+    if (instagram) return instagram;
+    if (instagram === undefined) throw Object.assign(new Error(unknownMethod), {httpStatus: 404});
     if (/^\/v1\/groups\/[^/]+\/messages\/\d+\/transcription$/.test(p) && m === 'POST') return 'history.read';
     if (/^\/v1\/groups\/[^/]+\/messages\/\d+\/comments$/.test(p) && m === 'POST') return 'comments.send';
     if (/^\/v1\/groups\/[^/]+\/topics(?:\/[^/]+(?:\/move)?)?$/.test(p) && m === 'POST') return 'topics.manage';
