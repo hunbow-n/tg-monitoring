@@ -1,5 +1,6 @@
 import {createHash, randomUUID} from 'node:crypto';
 import {enableLongPoll, eventRecord, pollOnce} from './longpoll.mjs';
+import {buildFeed, createGithub, imageKind, itemPage, RSS_LIMITS, splitPost} from './rss.mjs';
 
 // Сообщество ВКонтакте по ключу сообщества. Что этот ключ умеет, проверено на живой группе (10.2026):
 // посты и отложенные посты, фото из альбома группы, комментарии от имени группы, переписка, Long Poll.
@@ -38,11 +39,12 @@ const key = value => {
     return value;
 };
 
-export function createVk({state, persist, vk, envToken = () => null, log = () => {}, now = Date.now, fetchImpl = globalThis.fetch}) {
+export function createVk({state, persist, vk, envToken = () => null, rssEnvToken = () => null, github = createGithub, log = () => {}, now = Date.now, fetchImpl = globalThis.fetch}) {
     state.photos ||= [];
     state.posts ||= [];
     state.events ||= [];
     state.longPoll ||= {};
+    state.rss ||= {items: []};
     const token = () => envToken() || state.token || null;
     const community = () => state.community && token() ? state.community : null;
     const required = () => {
@@ -136,6 +138,18 @@ export function createVk({state, persist, vk, envToken = () => null, log = () =>
         }
     }
 
+    const rssToken = () => rssEnvToken() || state.rss.token || null;
+    const rssPublic = () => {
+        const {token, items, ...config} = state.rss;
+        return {
+            configured: !!(config.repo && rssToken()), ...config, tokenSource: rssEnvToken() ? 'env' : token ? 'ui' : null,
+            feedUrl: config.baseUrl ? config.baseUrl + '/feed.xml' : null,
+            items: [...items].reverse().map(({body, ...item}) => ({...item, text: body}))
+        };
+    };
+    // Публикации через GitHub идут строго по одной: иначе две записи ленты перезапишут друг друга.
+    let rssQueue = Promise.resolve();
+
     const service = {
         status() {
             const c = community();
@@ -217,6 +231,59 @@ export function createVk({state, persist, vk, envToken = () => null, log = () =>
         },
 
         listPosts: () => [...state.posts].reverse(),
+
+        rss: rssPublic,
+
+        // Настройка репозитория ленты. Токен GitHub — fine-grained, только этот репозиторий, Contents: read and write.
+        async configureRss(input = {}) {
+            const repo = typeof input.repo === 'string' ? input.repo.trim().replace(/^https:\/\/github\.com\//, '').replace(/\.git$|\/$/g, '') : '';
+            const branch = typeof input.branch === 'string' && /^[\w./-]{1,100}$/.test(input.branch) ? input.branch : 'main';
+            const token = typeof input.token === 'string' && input.token.trim() ? input.token.trim() : rssToken();
+            if (!token) throw httpError(400, 'Вставьте токен GitHub с правом записи в репозиторий ленты.');
+            const [owner, name] = repo.split('/');
+            let baseUrl = typeof input.baseUrl === 'string' && input.baseUrl.trim() ? input.baseUrl.trim().replace(/\/+$/, '') : `https://${(owner || '').toLowerCase()}.github.io/${name}`;
+            if (!/^https:\/\/[^\s/]+(\/[^\s]*)?$/.test(baseUrl)) throw httpError(400, 'Адрес сайта ленты: https://….');
+            const info = await github({repo, branch, token, fetchImpl}).check();
+            if (info.private) throw httpError(400, 'Репозиторий приватный: GitHub Pages и VK его не увидят. Нужен публичный.');
+            Object.assign(state.rss, {repo, branch, baseUrl, name: community()?.name || 'Лента', ...(typeof input.token === 'string' && input.token.trim() ? {token: input.token.trim()} : {})});
+            persist();
+            return rssPublic();
+        },
+
+        async publishRss(input = {}, by = 'owner') {
+            if (!state.rss.repo || !rssToken()) throw httpError(409, 'Публикация через RSS не настроена: укажите репозиторий и токен GitHub во вкладке «ВКонтакте».');
+            const idempotencyKey = key(input.idempotencyKey);
+            const repeat = idempotencyKey && state.rss.items.find(i => i.idempotencyKey === idempotencyKey && i.by === by);
+            if (repeat) return {...repeat, text: repeat.body, status: 'in_feed'};
+            const {title, body} = splitPost(text(input.text, 'text', RSS_LIMITS.text), typeof input.title === 'string' ? input.title.slice(0, RSS_LIMITS.title) : '');
+            let image = null, bytes = null;
+            if (input.imageBase64 !== undefined) {
+                if (typeof input.imageBase64 !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(input.imageBase64)) throw httpError(400, 'imageBase64: картинка PNG или JPEG в base64.');
+                bytes = Buffer.from(input.imageBase64, 'base64');
+                const kind = imageKind(bytes);
+                if (!kind) throw httpError(400, 'Картинка: PNG или JPEG.');
+                if (bytes.length > RSS_LIMITS.image) throw httpError(413, 'Картинка больше 15 МБ.');
+                image = {kind, type: kind === 'png' ? 'image/png' : 'image/jpeg', size: bytes.length};
+            }
+            const run = async () => {
+                const guid = `${now().toString(36)}-${randomUUID().slice(0, 8)}`;
+                const item = {
+                    id: randomUUID(), guid, title, body, by, idempotencyKey, createdAt: now(), page: `p/${guid}.html`,
+                    image: image ? {path: `images/${guid}.${image.kind}`, type: image.type, size: image.size} : null
+                };
+                const {repo, branch, baseUrl, name} = state.rss, gh = github({repo, branch, token: rssToken(), fetchImpl});
+                const items = [...state.rss.items, item].slice(-RSS_LIMITS.items);
+                if (bytes) await gh.put(item.image.path, bytes, `Add image ${guid}`);
+                await gh.put(item.page, Buffer.from(itemPage({name, baseUrl, item})), `Add page ${guid}`);
+                await gh.put('feed.xml', Buffer.from(buildFeed({name, baseUrl, items, now: now()})), `Publish ${guid}`);
+                state.rss.items = items;
+                persist();
+                return {...item, text: item.body, status: 'in_feed', feedUrl: baseUrl + '/feed.xml', pageUrl: `${baseUrl}/${item.page}`};
+            };
+            const result = rssQueue.then(run, run);
+            rssQueue = result.catch(() => {});
+            return result;
+        },
 
         async comment(postId, input = {}) {
             const c = required();

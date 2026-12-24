@@ -354,6 +354,17 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
         return card;
     }
 
+    // Списки чатов обновляются сразу после сохранения выбора в разделе «Чаты».
+    function renderChatOptions() {
+        options($('securityTrashChat'), [['', 'не задана'], ...groups().map(g => [g.id, chatLabel(g)])]);
+        options($('grantChat'), [['manual', 'Ручной текст и публичные источники'], ...groups().map(g => [g.id, g.title || g.id])]);
+        if (!$('securityAgentPanel').hidden) {
+            sortChats();
+            renderChats();
+            syncForm();
+        }
+    }
+
     async function refresh() {
         const [registry, status, proposals] = await Promise.all([api('agents'), api('security'), api('rule-proposals')]);
         await renderStorage();
@@ -361,8 +372,7 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
         $('securityTokenless').checked = status.tokenlessAccess;
         $('securityTokenlessInfo').textContent = status.tokenlessAccess ? 'Включено: все операции в выбранных чатах доступны без токена.' : 'Выключено: агентам требуется токен.';
         $('protectionStatus').textContent = status.storageMode === 'protected' ? 'Файлы зашифрованы. Приёмка подписи и Keychain ещё не подтверждена.' : 'Режим разработки: файлы не зашифрованы. Другие приложения этого пользователя могут их прочитать.';
-        options($('securityTrashChat'), [['', 'не задана'], ...groups().map(g => [g.id, chatLabel(g)])]);
-        options($('grantChat'), [['manual', 'Ручной текст и публичные источники'], ...groups().map(g => [g.id, g.title || g.id])]);
+        renderChatOptions();
         options($('grantAgent'), agents.filter(a => a.expiresAt > Date.now()).map(a => [a.id, a.name]));
         const live = a => a.tokenless || a.expiresAt > Date.now();
         const newest = (a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
@@ -609,5 +619,5 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
         }
     });
     $('securityRefresh').onclick = () => action(refresh);
-    return {refresh, agents: () => agents};
+    return {refresh, renderChatOptions, agents: () => agents};
 }

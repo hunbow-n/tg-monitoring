@@ -51,7 +51,8 @@ export function retentionPreview(state, range, now = Date.now()) {
         const used = new Set([
             ...posts.flatMap(p => p.versions.map(v => v.imageId)),
             ...tasks.map(t => t.generatedImageId),
-            ...outbox.map(r => r.photoPath?.split(/[\\/]/).at(-1))
+            ...outbox.map(r => r.photoPath?.split(/[\\/]/).at(-1)),
+            ...outbox.map(r => r.documentPath?.split(/[\\/]/).at(-1))
         ]);
         // Агент загружает картинку до сдачи результата: свежие файлы без ссылок ещё могут понадобиться.
         candidates.media = (state.media || []).filter(m => !used.has(m.id) && m.mtime < now - day && inRange(m.mtime)).map(m => m.id);

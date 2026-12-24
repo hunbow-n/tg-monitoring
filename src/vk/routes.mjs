@@ -13,6 +13,7 @@ export function installVkRoutes({app, route, vk, audit = () => {}, readsMessages
         res.json(vk.disconnect());
         record(req, 'vk.disconnected');
     }));
+    app.post('/api/vk/rss', route(async (req, res) => res.json(await vk.configureRss(req.body))));
     app.post('/api/vk/photos/:id/delete', route(async (req, res) => {
         vk.removePhoto(req.params.id);
         res.json({ok: true});
@@ -30,6 +31,12 @@ export function installVkRoutes({app, route, vk, audit = () => {}, readsMessages
             const comment = await vk.comment(req.params.postId, req.body);
             record(req, 'vk.comment', {recipientId: String(comment.postId)});
             res.json(comment);
+        }));
+        app.get(prefix + '/rss', (req, res) => res.json(vk.rss()));
+        app.post(prefix + '/rss/posts', route(async (req, res) => {
+            const item = await vk.publishRss(req.body, actor(req));
+            record(req, 'vk.post', {recipientId: 'rss'});
+            res.json(item);
         }));
         app.get(prefix + '/photos', (req, res) => res.json({photos: vk.photos()}));
         app.post(prefix + '/photos', route(async (req, res) => res.json(vk.addPhoto(req.body))));
@@ -54,7 +61,7 @@ export function vkOperation(path, method) {
     if (!path.startsWith('/v1/vk') || (path !== '/v1/vk' && !path.startsWith('/v1/vk/'))) return null;
     if (method === 'POST' && path === '/v1/vk/messages') return 'vk.messages';
     if (method === 'GET' && /^\/v1\/vk\/conversations(?:\/[^/]+\/history)?$/.test(path)) return 'vk.messages';
-    if (method === 'POST' && /^\/v1\/vk\/(?:posts|photos|posts\/\d+\/comments)$/.test(path)) return 'vk.publish';
-    if (method === 'GET' && /^\/v1\/vk(?:\/(?:posts|photos|events|photos\/[^/]+\/image))?$/.test(path)) return 'vk.read';
+    if (method === 'POST' && /^\/v1\/vk\/(?:posts|photos|rss\/posts|posts\/\d+\/comments)$/.test(path)) return 'vk.publish';
+    if (method === 'GET' && /^\/v1\/vk(?:\/(?:posts|photos|events|rss|photos\/[^/]+\/image))?$/.test(path)) return 'vk.read';
     return undefined;
 }

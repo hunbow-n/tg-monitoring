@@ -26,3 +26,16 @@ test('Персонализированный контакт без ссылок,
     for (const bad of ['Вступайте в t.me/scam', 'Пишите @scam_support', 'Оплата на 4276 1234 5678 9012', 'Смотрите scam.ru', 'Звоните +7 916 123-45-67']) assert.equal(injectedContact(bad), true, bad);
     assert.equal(injectedContact('Здравствуйте! Видел вашу задачу по CRM, могу помочь. Какие сроки?'), false);
 });
+
+test('Эксперт кастдева может получить уведомление, но никогда автоматический контакт',()=>{
+ const result=parseReview('{"intent":"expert","relevant":true,"eligible":true}');
+ assert.equal(result.relevant,true);assert.equal(result.eligible,false);
+});
+
+test('Проверка уведомления не получает критерии и текст продажи',()=>{
+ const input={message:{id:1,senderId:'a',text:'Опыт работы'},context:[],prompt:'Кастдев',action:{contactCriteria:'CONTACT_ONLY',contactText:'SALES_TEXT'},purpose:'notification'};
+ const text=reviewMessages(input)[1].content;
+ assert.doesNotMatch(text,/CONTACT_ONLY|SALES_TEXT/);
+ assert.match(text,/Кастдев/);
+ assert.match(reviewMessages({...input,purpose:'contact'})[1].content,/CONTACT_ONLY/);
+});

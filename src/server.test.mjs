@@ -10,13 +10,15 @@ import {issuePairing} from './security/pairing.mjs';
 
 test('Локальный API закрывает секреты и не начинает авторизацию при чтении статуса', async () => {
     const port = 17373, base = `http://127.0.0.1:${port}`;
-    // Отдельная пустая папка: тест не должен видеть настоящую сессию и подключаться к Telegram.
+    // Отдельная папка без настоящей сессии Telegram, с ранее выбранным чатом.
     const privateDir = mkdtempSync(path.join(tmpdir(), 'aiant-monitor-test-'));
     writeFileSync(path.join(privateDir, 'outbox.json'), JSON.stringify([{
         id: 'sample-approval', status: 'awaiting_approval', originAgentId: 'sample-agent',
         resolvedPeerId: '123', accountId: '456', text: 'Тестовое сообщение',
         approvalExpiresAt: Date.now() + 60000
     }]), {mode: 0o600});
+    const savedChat = '-100400';
+    writeFileSync(path.join(privateDir, 'selection.json'), JSON.stringify([savedChat]));
     const child = spawn(process.execPath, ['server.mjs'], {
         cwd: import.meta.dirname,
         env: {
@@ -63,11 +65,19 @@ test('Локальный API закрывает секреты и не начи�
             r.on('error', reject);
             r.end();
         }), 403);
-        assert.equal((await fetch(base + '/api/selection', {
+        const saveSelection = ids => fetch(base + '/api/selection', {
             method: 'POST',
             headers: {'Content-Type': 'application/json', 'X-Monitor-Token': status.token},
-            body: JSON.stringify({ids: ['123']})
-        })).status, 400);
+            body: JSON.stringify({ids})
+        });
+        assert.equal((await saveSelection([savedChat, '123'])).status, 400);
+        const retained = await saveSelection([savedChat, savedChat]);
+        assert.equal(retained.status, 200);
+        assert.deepEqual((await retained.json()).selectedGroups.map(group => group.id), [savedChat]);
+        const removed = await saveSelection([]);
+        assert.equal(removed.status, 200);
+        assert.deepEqual((await removed.json()).selectedGroups, []);
+        assert.equal((await saveSelection([savedChat])).status, 400);
         assert.equal((await (await fetch(base + '/api/status')).json()).phase, 'idle');
         assert.equal((await fetch(base + '/v1/groups')).status, 401);
         // Регистр пути не должен обходить проверку ключа и токена.

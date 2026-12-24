@@ -63,7 +63,7 @@ export function initVk({api, action, busy, toast}) {
         }
         $('vkDisconnect').hidden = !c || status.tokenSource === 'env';
         $('vkConnect').textContent = c ? 'Переподключить' : 'Подключить';
-        for (const id of ['vkComposer', 'vkLibrary', 'vkPostsBox', 'vkEventsBox']) $(id).hidden = !c;
+        for (const id of ['vkComposer', 'vkRssBox', 'vkLibrary', 'vkPostsBox', 'vkEventsBox']) $(id).hidden = !c;
     }
 
     function renderChosen() {
@@ -156,11 +156,34 @@ export function initVk({api, action, busy, toast}) {
         }
     }
 
+    function renderRss(rss) {
+        if (!changed('rss', rss)) return;
+        $('vkRssStatus').replaceChildren(rss.configured
+            ? link(rss.feedUrl, rss.feedUrl)
+            : 'Не настроено: откройте «Настройка ленты».');
+        if (rss.configured) $('vkRssStatus').append(` · ${rss.repo} · токен из ${rss.tokenSource === 'env' ? '.env' : 'интерфейса'}`);
+        $('vkRssPostForm').hidden = !rss.configured;
+        $('vkRssSetup').open ||= !rss.configured;
+        if (rss.repo && !$('vkRssRepo').value) {
+            $('vkRssRepo').value = rss.repo;
+            $('vkRssBranch').value = rss.branch || '';
+            $('vkRssBase').value = rss.baseUrl || '';
+        }
+        $('vkRssItems').replaceChildren(...rss.items.slice(0, 20).map(item => {
+            const card = el('div', undefined, 'card');
+            card.append(el('p', `В ленте с ${date(item.createdAt)} · ${item.by === 'owner' ? 'вы' : 'агент ' + item.by}${item.image ? ' · с картинкой' : ''}`, 'muted'),
+                el('p', (item.title ? item.title + '\n' : '') + (item.text.length > 300 ? item.text.slice(0, 300) + '…' : item.text)),
+                link('Страница записи', `${rss.baseUrl}/${item.page}`));
+            return card;
+        }));
+    }
+
     async function load() {
         status = await api('vk');
         renderStatus();
         if (!status.connected) return;
-        const [library, posts, events] = await Promise.all([api('vk/photos'), api('vk/posts'), api('vk/events')]);
+        const [library, posts, events, rss] = await Promise.all([api('vk/photos'), api('vk/posts'), api('vk/events'), api('vk/rss')]);
+        renderRss(rss);
         photos = library.photos;
         chosen = chosen.filter(id => photos.some(p => p.id === id));
         renderPhotos();
@@ -204,6 +227,32 @@ export function initVk({api, action, busy, toast}) {
             $('vkPostInfo').textContent = post.status === 'scheduled' ? 'Запланирован в отложенные записи VK.' : 'Опубликован.';
             await load();
         }), 'vkPostInfo');
+    };
+    $('vkRssForm').onsubmit = e => {
+        e.preventDefault();
+        action(() => busy($('vkRssSave'), async () => {
+            await api('vk/rss', {repo: $('vkRssRepo').value, branch: $('vkRssBranch').value, baseUrl: $('vkRssBase').value, token: $('vkRssToken').value});
+            $('vkRssToken').value = '';
+            $('vkRssInfo').textContent = 'Сохранено, доступ к репозиторию проверен.';
+            await load();
+        }), 'vkRssInfo');
+    };
+    $('vkRssPostForm').onsubmit = e => {
+        e.preventDefault();
+        action(() => busy($('vkRssSubmit'), async () => {
+            const file = $('vkRssImage').files[0];
+            const imageBase64 = file ? await new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(String(reader.result).split(',')[1]);
+                reader.onerror = () => reject(new Error('Не удалось прочитать картинку.'));
+                reader.readAsDataURL(file);
+            }) : undefined;
+            await api('vk/rss/posts', {text: $('vkRssText').value, imageBase64, idempotencyKey: key()});
+            $('vkRssText').value = '';
+            $('vkRssImage').value = '';
+            $('vkRssPostInfo').textContent = 'В ленте. VK заберёт пост сам.';
+            await load();
+        }), 'vkRssPostInfo');
     };
     return load;
 }

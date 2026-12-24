@@ -62,6 +62,29 @@ function validatePhotoPath(value, mediaValidator) {
     return value;
 }
 
+export const DOCUMENT_EXTENSIONS = ['.pdf', '.html', '.htm', '.md', '.txt', '.csv', '.doc', '.docx', '.xls', '.xlsx', '.pptx', '.zip'];
+
+// Документ уходит файлом как есть (без сжатия). Те же границы, что у фото: только из private/media.
+function validateDocumentPath(value) {
+    if (value == null || value === '') return undefined;
+    if (typeof value !== 'string' || !path.isAbsolute(value)) throw new Error('Путь к документу должен быть абсолютным.');
+    let stat;
+    try {
+        stat = lstatSync(value);
+    } catch (e) {
+        if (e.code === 'ENOENT') throw new Error('Файл документа не найден.');
+        throw e;
+    }
+    if (stat.isSymbolicLink()) throw new Error('Документ не должен быть символической ссылкой.');
+    if (!stat.isFile()) throw new Error('Путь к документу должен указывать на файл.');
+    const media = process.env.MONITOR_MEDIA_DIR,
+        relative = media ? path.relative(realpathSync(media), realpathSync(value)) : '..';
+    if (relative.startsWith('..') || path.isAbsolute(relative)) throw new Error('Документ должен лежать в папке private/media программы.');
+    if (!DOCUMENT_EXTENSIONS.includes(path.extname(value).toLowerCase())) throw new Error('Тип документа не поддерживается: ' + DOCUMENT_EXTENSIONS.join(', ') + '.');
+    if (!stat.size || stat.size > 50 * 1024 * 1024) throw new Error('Размер документа должен быть от 1 байта до 50 МБ.');
+    return value;
+}
+
 // Single canonical form for queued recipients and agent recipient allow-lists.
 export const recipientKey = value => (typeof value === 'string' ? value.trim() : '')
     .replace(/^@?https?:\/\/(?:www\.)?t\.me\//i, '').replace(/^@?t\.me\//i, '').replace(/^@/, '').toLowerCase();
@@ -69,6 +92,8 @@ export const recipientKey = value => (typeof value === 'string' ? value.trim() :
 export function validateSend(input, now = Date.now(), mediaValidator) {
     const text = validateText(input.text);
     const photoPath = validatePhotoPath(input.photoPath, mediaValidator);
+    const documentPath = validateDocumentPath(input.documentPath);
+    if (photoPath && documentPath) throw new Error('Укажите photoPath или documentPath, не оба сразу.');
     if (input.format != null && input.format !== 'markdown') throw new Error('Неизвестный формат текста.');
     const recipient = recipientKey(input.recipient);
     if (recipient !== 'me' && !/^(?:[a-zA-Z][a-zA-Z0-9_]{3,31}|-?[1-9][0-9]{0,19})$/.test(recipient)) throw new Error('Адресат: @username, ссылка t.me/username или Telegram ID.');
@@ -80,7 +105,7 @@ export function validateSend(input, now = Date.now(), mediaValidator) {
         recipient,
         text,
         idempotencyKey,
-        sendAt, ...(photoPath ? {photoPath} : {}), ...(input.format ? {format: input.format} : {}),
+        sendAt, ...(photoPath ? {photoPath} : {}), ...(documentPath ? {documentPath} : {}), ...(input.format ? {format: input.format} : {}),
         topicId: integer(input.topicId ?? 0, 0, 2147483647, 'топик'),
         replyToMessageId: integer(input.replyToMessageId ?? 0, 0, 2147483647, 'ответ на сообщение')
     };
@@ -88,7 +113,7 @@ export function validateSend(input, now = Date.now(), mediaValidator) {
 
 // Тот же idempotencyKey с другим содержимым — ошибка, а не повтор.
 export const conflicts = (existing, value, input) =>
-    ['recipient', 'text', 'photoPath', 'format', 'topicId', 'replyToMessageId'].some(k => existing[k] !== value[k]) ||
+    ['recipient', 'text', 'photoPath', 'documentPath', 'format', 'topicId', 'replyToMessageId'].some(k => existing[k] !== value[k]) ||
     (input.sendAt != null && existing.sendAt !== value.sendAt);
 
 export function createOutbox({

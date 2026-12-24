@@ -21,6 +21,12 @@ export function sendOutgoing(client, entity, record) {
         caption: text,
         parseMode: false, ...formatting, ...thread
     });
+    if (record.documentPath) return client.sendFile(entity, {
+        file: record.documentPath,
+        forceDocument: true,
+        caption: text,
+        parseMode: false, ...formatting, ...thread
+    });
     if (record.photoPath) return client.sendFile(entity, {
         file: record.photoPath,
         caption: text,

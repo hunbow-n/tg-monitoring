@@ -115,10 +115,13 @@ server.registerTool('send_message', {
         idempotencyKey: z.string().min(1).max(120).describe('Уникальный ключ этой отправки: повтор с тем же ключом не дублирует сообщение'),
         format: z.enum(['plain', 'markdown']).default('plain'),
         replyToMessageId: z.number().int().min(0).default(0),
-        sendAt: z.string().max(40).optional().describe('ISO-время с часовым поясом для отложенной отправки')
+        sendAt: z.string().max(40).optional().describe('ISO-время с часовым поясом для отложенной отправки'),
+        documentPath: z.string().max(1000).optional().describe('Файл (pdf, html, md, txt, csv, doc/docx, xls/xlsx, pptx, zip) до 50 МБ из папки private/media программы; text становится подписью'),
+        photoPath: z.string().max(1000).optional().describe('Фото (JPEG, PNG, WebP) до 20 МБ из папки private/media программы; text становится подписью')
     }
-}, async ({recipient, text, idempotencyKey, format, replyToMessageId, sendAt}) => {
-    const body = {recipient, text, idempotencyKey, replyToMessageId, ...(format === 'markdown' ? {format} : {}), ...(sendAt ? {sendAt} : {})};
+}, async ({recipient, text, idempotencyKey, format, replyToMessageId, sendAt, documentPath, photoPath}) => {
+    const body = {recipient, text, idempotencyKey, replyToMessageId, ...(format === 'markdown' ? {format} : {}), ...(sendAt ? {sendAt} : {}),
+        ...(documentPath ? {documentPath} : {}), ...(photoPath ? {photoPath} : {})};
     const response = await call('messages/send', body);
     return response.status === 'ok' ? result(response.data) : result(response, true);
 });

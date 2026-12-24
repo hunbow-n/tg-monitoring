@@ -374,6 +374,7 @@ function renderGroups() {
 }
 
 function renderSources() {
+    securityController?.renderChatOptions();
     const options = selectedGroups.map(g => [g.id, (g.title || 'Чат ' + g.id) + (g.kind === 'channel' ? ' · канал' : '') + (g.forum ? ' · топики' : '')]);
     const empty = [['', 'Сначала отметьте чаты']];
     fillSelect($('readGroup'), options.length ? options : empty, $('readGroup').value);
@@ -412,11 +413,17 @@ $('groupsLoad').onclick = () => action(() => loadGroups(true));
 $('search').oninput = renderGroups;
 $('onlySelected').onchange = renderGroups;
 $('save').onclick = () => action(() => busy($('save'), async () => {
-    await api('selection', {ids: [...selected]});
-    saved = new Set(selected);
-    updateSaveBar();
+    const ids = [...selected];
+    const result = await api('selection', {ids});
+    saved = new Set(ids);
+    if (result.selectedGroups) {
+        selectedGroups = result.selectedGroups;
+        renderSources();
+    }
     renderSteps();
     toast(`Сохранено. Отслеживается чатов: ${saved.size}`);
+}).finally(() => {
+    if ($('save')) updateSaveBar();
 }));
 window.addEventListener('beforeunload', e => {
     if (groups.length && !sameSet(selected, saved)) e.preventDefault();
@@ -862,7 +869,7 @@ function renderFindings() {
     const list = visibleFindings();
     updateBadge();
     $('markSeen').hidden = !findings.some(f => f.createdAt > highlightSince);
-    if (!changed('findings', [list.map(f => f.id), highlightSince])) return;
+    if (!changed('findings', [list, highlightSince])) return;
     $('findingList').replaceChildren();
     if (!list.length) {
         $('findingList').append(el('p', 'empty', findings.length ? 'По фильтрам ничего не найдено.' : 'Находки появятся после первого запуска правила.'));
@@ -882,6 +889,15 @@ function renderFindings() {
         head.append(del);
         card.append(head, el('p', 'muted', `${f.groupTitle || ''} · ${f.ruleName || ''} · ${fmtMs(f.createdAt)}`));
         if (f.summary) card.append(el('p', null, f.summary));
+        const deliveryLabels = {sent:'Отправлено',pending:'В очереди',sending:'Отправляется',failed:'Ошибка отправки',unknown:'Доставка не подтверждена',cancelled:'Отменено',skipped:'Не отправлено'};
+    for (const a of f.actions || []) {
+      const target = a.mode === 'notify' ? ' · уведомление владельцу' : a.mode ? ' · контакт с автором' : '';
+      card.append(el('p', 'muted', `${deliveryLabels[a.status] || a.status}${target}${a.reason ? ': ' + a.reason : ''}`));
+    }
+    if (f.hasAction && !f.actions?.length) {
+      card.append(el('p', 'muted', ['pending','running'].includes(f.actionJobStatus) ? 'Предварительная находка: проверка ещё не завершена.' : f.actionJobStatus === 'failed' ? 'Проверка прервана ошибкой. Отправка не подтверждена.' : 'Предварительная находка: уведомление не зарегистрировано.'));
+    }
+
         for (const m of f.messages || []) {
             const q = el('blockquote');
             const meta = el('div', 'meta');
@@ -1199,15 +1215,15 @@ async function init() {
         groups: () => selectedGroups,
         agents: security.agents
     });
+    const loadVk = initVk({api, action, busy, toast});
+    const loadInstagram = initInstagram({api, action, busy});
     showTab();
     await action(loadLlm, 'llmSaved');
     await action(loadRules);
     await action(loadOutbox);
     await action(loadFindings);
     await action(loadContent);
-    const loadVk = initVk({api, action, busy, toast});
     await action(loadVk);
-    const loadInstagram = initInstagram({api, action, busy});
     await action(loadInstagram);
     setInterval(() => {
         // Фоновый опрос молчит при ошибках: недоступность сервера видна в шапке.

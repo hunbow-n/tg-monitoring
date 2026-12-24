@@ -392,6 +392,33 @@
                     <span id="vkPostInfo" role="status"></span></div>
             </form>
         </section>
+        <section id="vkRssBox" hidden>
+            <h2>Пост с новой картинкой (через RSS)</h2>
+            <p class="muted">Картинку загрузить в группу через API нельзя, поэтому пост уходит в RSS-ленту на GitHub Pages,
+                а VK сам забирает его и публикует — обычно в течение минут или нескольких часов. Под постом будет ссылка
+                на страницу ленты. Удалить такой пост — только в VK.</p>
+            <p id="vkRssStatus" class="muted"></p>
+            <details class="more" id="vkRssSetup">
+                <summary>Настройка ленты</summary>
+                <form id="vkRssForm">
+                    <div class="grid3"><label>Репозиторий GitHub<input id="vkRssRepo" placeholder="owner/bimbam-feed" required></label>
+                        <label>Ветка<input id="vkRssBranch" placeholder="main"></label>
+                        <label>Адрес сайта<input id="vkRssBase" placeholder="https://owner.github.io/bimbam-feed"></label></div>
+                    <label>Токен GitHub<input id="vkRssToken" type="password" autocomplete="off" placeholder="github_pat_…"></label>
+                    <p class="muted">Публичный репозиторий с включённым GitHub Pages (ветка main, корень). Токен: GitHub →
+                        Settings → Developer settings → Fine-grained tokens, доступ только к этому репозиторию,
+                        Contents: Read and write. Можно задать в .env (VK_RSS_GITHUB_TOKEN). В группе VK: Управление →
+                        Дополнительно → RSS → «Импорт в сообщество» с адресом ленты.</p>
+                    <div class="actions"><button id="vkRssSave">Сохранить</button><span id="vkRssInfo" role="status"></span></div>
+                </form>
+            </details>
+            <form id="vkRssPostForm" hidden>
+                <label>Текст (первая строка станет заголовком)<textarea id="vkRssText" rows="6" required maxlength="15000"></textarea></label>
+                <label>Картинка (PNG или JPEG)<input id="vkRssImage" type="file" accept="image/png,image/jpeg"></label>
+                <div class="actions"><button id="vkRssSubmit">Отправить в ленту</button><span id="vkRssPostInfo" role="status"></span></div>
+            </form>
+            <div id="vkRssItems"></div>
+        </section>
         <section id="vkLibrary" hidden>
             <div class="head-row"><h2>Библиотека картинок</h2></div>
             <p class="muted">Фото из альбомов группы. Новые добавляются сами, пока программа запущена. Старые фото можно

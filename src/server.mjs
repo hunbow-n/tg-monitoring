@@ -208,7 +208,7 @@ app.use((req, res, next) => {
     }
     next();
 });
-app.use((req, res, next) => express.json({limit: /^\/(?:api|v1)\/content\/media$/.test(req.path) ? '30mb' : '1mb'})(req, res, next));
+app.use((req, res, next) => express.json({limit: /^\/(?:api|v1)\/(?:content\/media|vk\/rss\/posts)$/.test(req.path) ? '30mb' : '1mb'})(req, res, next));
 app.get('/api/auth/status', (req, res) => res.json({
     authenticated: !!ownerAuth.authenticate(req.headers.cookie),
     passwordSet: ownerAuth.hasPassword(),
@@ -624,11 +624,16 @@ app.post('/api/resolve', route(async (req, res) => res.json({
     results: await resolveInputs(req.body.inputs, peer => ({inDialogs: dialogs.has(peer.chatId), monitored: selection.includes(peer.chatId)}))
 })));
 app.post('/api/selection', route(async (req, res) => {
-    if (!Array.isArray(req.body.ids) || req.body.ids.some(id => !dialogs.has(id))) return res.status(400).json({error: 'Выберите группы из загруженного списка.'});
-    selection = [...new Set(req.body.ids)];
-    save('selection.json', selection);
+    if (!Array.isArray(req.body.ids)) return res.status(400).json({error: 'Передайте список чатов.'});
+    const savedIds = new Set(selection);
+    if (req.body.ids.some(id => !savedIds.has(id) && !dialogs.has(id))) {
+        return res.status(400).json({error: 'Некоторых новых чатов больше нет в списке Telegram. Обновите список чатов и проверьте выбор.'});
+    }
+    const nextSelection = [...new Set(req.body.ids)];
+    save('selection.json', nextSelection);
+    selection = nextSelection;
     audit({type: 'selection.changed', actorId: 'owner', result: selection.length + '-chats'});
-    res.json({ok: true});
+    res.json({ok: true, selectedGroups: selectedGroups()});
 }));
 
 function selectedGroups() {
@@ -1021,6 +1026,7 @@ const outbox = createOutbox({
             }
         }
         try {
+            if (record.documentPath && store.mode === 'protected') throw new Error('DOCUMENTS_NOT_SUPPORTED_IN_PROTECTED_MODE');
             const delivery = record.photoPath && store.mode === 'protected' ? {
                 ...record,
                 photoBytes: contentMedia.read(path.basename(record.photoPath)),
@@ -1221,7 +1227,7 @@ const vkState = read('vk.json', {});
 const vkEnvToken = () => protectedMode ? null : (process.env.VK_COMMUNITY_TOKEN || '').trim() || null;
 const vkService = createVk({
     state: vkState, persist: () => save('vk.json', vkState), vk: createVkClient(),
-    envToken: vkEnvToken, log: logError
+    envToken: vkEnvToken, rssEnvToken: () => protectedMode ? null : (process.env.VK_RSS_GITHUB_TOKEN || '').trim() || null, log: logError
 });
 installVkRoutes({
     app, route, vk: vkService, audit,
@@ -1593,7 +1599,8 @@ async function performActions(job, found, context = null) {
                 message: m,
                 context,
                 prompt: job.prompt,
-                action: job.action
+                action: job.action,
+                purpose: 'notification'
             }), {
                 schema: REVIEW_SCHEMA,
                 model: job.model,
@@ -1636,7 +1643,7 @@ async function performActions(job, found, context = null) {
         }
         const contactKey = job.action.mode === 'notify' ? key + ':contact' : key;
         const wantsContact = job.action.mode !== 'notify' || !!job.action.contactText;
-        if (!wantsContact || !review.eligible || finding?.importance !== 'high' || m.date * 1000 <= job.action.enabledAt || m.date * 1000 < Date.now() - 86400000) continue;
+        if (!wantsContact || review.intent !== 'buyer' || finding?.importance !== 'high' || m.date * 1000 <= job.action.enabledAt || m.date * 1000 < Date.now() - 86400000) continue;
         if (outgoing.filter(r => r.source === 'rule' && modeOf(r) !== 'notify' && r.status !== 'cancelled' && r.createdAt > Date.now() - 86400000).length >= 20) {
             job.actionResults.push({messageId: m.id, status: 'skipped', reason: 'Лимит 20 автоконтактов за 24 часа'});
             continue;
@@ -1646,7 +1653,22 @@ async function performActions(job, found, context = null) {
             continue;
         }
         if (outgoing.some(r => r.idempotencyKey === contactKey || (r.source === 'rule' && modeOf(r) !== 'notify' && r.sourceSenderId === m.senderId && r.status !== 'cancelled' && r.createdAt > Date.now() - job.action.cooldownHours * 3600000))) continue;
-        const text = job.action.personalize ? review.message : (job.action.contactText || job.action.text);
+        let contactReview;
+        try {
+            contactReview = parseReview((await secureChat(llm, worker, reviewMessages({
+                message: m, context, prompt: job.prompt, action: job.action, purpose: 'contact'
+            }), {
+                schema: REVIEW_SCHEMA, model: job.model, agentId: job.agentId,
+                provenance: {groupIds: [job.groupId], unknown: false}
+            })).text);
+        } catch (e) {
+            contactReview = {eligible: false, reason: 'Проверяющая модель не ответила: ' + String(e.message).slice(0, 150)};
+        }
+        if (!contactReview.eligible) {
+            job.actionResults.push({messageId: m.id, status: 'skipped', reason: 'Автоконтакт: ' + (contactReview.reason || 'Не подтверждено проверкой')});
+            continue;
+        }
+        const text = job.action.personalize ? contactReview.message : (job.action.contactText || job.action.text);
         if (typeof text !== 'string' || !text.trim() || text.length > 1500 || /https?:\/\//i.test(text) || (job.action.personalize && injectedContact(text))) {
             job.actionResults.push({messageId: m.id, status: 'skipped', reason: 'Некорректный текст первого контакта'});
             continue;
@@ -1863,7 +1885,16 @@ app.post('/api/jobs/:id/cancel', route(async (req, res) => {
     }
     res.json(publicJob(job));
 }));
-app.get('/api/findings', (req, res) => res.json({findings: findings.slice(-300).reverse()}));
+function findingWithActions(finding) {
+  const job=jobs.find(j=>j.id===finding.jobId);
+  const id=finding.messages?.[0]?.id;
+  const actions=(job?.actionResults||[]).filter(a=>a.messageId===id).map(a=>{
+    const delivery=outgoing.find(o=>o.id===a.outboxId);
+    return {...a,status:delivery?.status||a.status,mode:delivery?.deliveryMode||delivery?.action?.mode,reason:delivery?.error||a.reason};
+  });
+  return {...finding,actions,actionJobStatus:job?.status,hasAction:!!job?.action&&job.action.mode!=='none'};
+}
+app.get('/api/findings', (req, res) => res.json({findings: findings.slice(-300).reverse().map(findingWithActions)}));
 app.post('/api/findings/:id/delete', route(async (req, res) => {
     findings = findings.filter(f => f.id !== req.params.id);
     persistFindings();
@@ -2232,6 +2263,8 @@ async function stop() {
     clearInterval(sendWorker);
     clearInterval(reconnectWorker);
     clearInterval(contentTimer);
+    vkService.stop();
+    instagramService.stop();
     deadline = 0;
     server.close();
     if (client) await client.disconnect();
@@ -2240,5 +2273,3 @@ async function stop() {
 
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
-    vkService.stop();
-    instagramService.stop();

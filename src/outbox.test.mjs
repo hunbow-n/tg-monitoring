@@ -192,6 +192,41 @@ test('Фото валидируется и участвует в идемпот�
         rmSync(dir, {recursive: true, force: true});
     }
 });
+test('Документ валидируется, не совмещается с фото и участвует в идемпотентности', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'aiant-doc-test-'));
+    const outside = mkdtempSync(path.join(tmpdir(), 'aiant-doc-outside-'));
+    process.env.MONITOR_MEDIA_DIR = dir;
+    try {
+        const doc = path.join(dir, 'report.html');
+        writeFileSync(doc, '<html></html>');
+        const photo = path.join(dir, 'cover.jpg');
+        writeFileSync(photo, Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+        const exe = path.join(dir, 'run.sh');
+        writeFileSync(exe, 'echo');
+        const empty = path.join(dir, 'empty.pdf');
+        writeFileSync(empty, '');
+        const foreign = path.join(outside, 'report.pdf');
+        writeFileSync(foreign, 'x');
+        const link = path.join(dir, 'link.pdf');
+        symlinkSync(foreign, link);
+        assert.equal(validateSend(request({documentPath: doc})).documentPath, doc);
+        assert.throws(() => validateSend(request({documentPath: 'report.html'})), /абсолютным/);
+        assert.throws(() => validateSend(request({documentPath: exe})), /не поддерживается/);
+        assert.throws(() => validateSend(request({documentPath: empty})), /Размер документа/);
+        assert.throws(() => validateSend(request({documentPath: foreign})), /private\/media/);
+        assert.throws(() => validateSend(request({documentPath: link})), /символической ссылкой/);
+        assert.throws(() => validateSend(request({documentPath: doc, photoPath: photo})), /не оба/);
+        const records = [], box = createOutbox({
+            records, persist() {
+            }, resolve: async () => ({}), deliver: async () => ({id: 1, date: 1})
+        });
+        box.enqueue(request({documentPath: doc}));
+        assert.throws(() => box.enqueue(request()), /idempotencyKey/);
+    } finally {
+        rmSync(dir, {recursive: true, force: true});
+        rmSync(outside, {recursive: true, force: true});
+    }
+});
 test('Автоконтакты: только новые реальные авторы; уведомления могут включать историю', () => {
     const now = 100000, action = validateAction({mode: 'dm', text: 'Здравствуйте'}, null, now);
     const messages = [{id: 1, date: 50, senderId: '10', senderIsUser: true}, {
