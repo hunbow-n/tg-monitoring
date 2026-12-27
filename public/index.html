@@ -7,30 +7,35 @@
 <link rel="stylesheet" href="/style.css">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <body>
-<header>
-    <div class="bar">
+<!-- SVG Icon Sprite (Zero-build, 16x16 stroke=1.75) -->
+<svg hidden aria-hidden="true">
+    <defs>
+        <symbol id="ic-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 3v4M21 5h-4M5 17v4M7 19H3"/></symbol>
+        <symbol id="ic-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></symbol>
+        <symbol id="ic-chats" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></symbol>
+        <symbol id="ic-file-text" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></symbol>
+        <symbol id="ic-send" viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></symbol>
+        <symbol id="ic-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></symbol>
+        <symbol id="ic-camera" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="0.8" fill="currentColor"/></symbol>
+        <symbol id="ic-play" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="4"/><polygon points="10 9 16 12 10 15 10 9"/></symbol>
+        <symbol id="ic-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5"/><path d="M21 2l-9.6 9.6M15.5 7.5l3 3"/></symbol>
+        <symbol id="ic-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></symbol>
+        <symbol id="ic-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+        <symbol id="ic-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></symbol>
+        <symbol id="ic-menu" viewBox="0 0 24 24"><path d="M3 12h18M3 6h18M3 18h18"/></symbol>
+        <symbol id="ic-x" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></symbol>
+        <symbol id="ic-eye" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></symbol>
+        <symbol id="ic-eye-off" viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></symbol>
+    </defs>
+</svg>
+
+<section id="ownerLogin" hidden>
+    <div class="auth-brand">
+        <span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="6.5"/><path d="M20.5 20.5 15.8 15.8"/><path d="M8.5 11h5M11 8.5v5"/></svg></span>
         <strong class="brand">AIANT <span>Monitor</span></strong>
-        <span class="account">
-            <a id="profileLink" class="avatar" target="_blank" rel="noopener" title="Открыть профиль в Telegram" hidden><img id="profilePhoto" alt=""></a>
-            <span id="statusPill" class="pill">Проверяем…</span>
-        </span>
-        <button id="ownerLogout" class="secondary small" hidden>Выйти</button>
+        <span class="auth-badge">127.0.0.1</span>
     </div>
-    <nav id="tabs">
-        <a href="#findings" data-tab="findings">Находки <span id="newBadge" class="badge" hidden></span></a>
-        <a href="#rules" data-tab="rules">Правила</a>
-        <a href="#chats" data-tab="chats">Чаты</a>
-        <a href="#content" data-tab="content">Контент <span id="contentBadge" class="badge" hidden></span></a>
-        <a href="#vk" data-tab="vk">ВКонтакте <span id="vkBadge" class="badge" hidden></span></a>
-        <a href="#instagram" data-tab="instagram">Instagram</a>
-        <a href="#youtube" data-tab="youtube">YouTube</a>
-        <a href="#outgoing" data-tab="outgoing">Отправка</a>
-        <a href="#tools" data-tab="tools">Сервис</a>
-        <a href="#agents" data-tab="agents">Агенты</a>
-        <a href="#settings" data-tab="settings">Настройки</a>
-    </nav>
-</header>
-<section id="ownerLogin" hidden><h2>Вход владельца</h2>
+    <h2>Вход владельца</h2>
     <p id="ownerLoginMessage"></p>
     <form id="ownerLoginForm" hidden>
         <input autocomplete="username" value="AIANT Monitor" hidden>
@@ -38,11 +43,86 @@
         <label id="ownerPasswordRepeatLabel" hidden>Повторите пароль<input id="ownerPasswordRepeat" type="password" maxlength="256" autocomplete="new-password"></label>
         <div class="actions"><button id="ownerLoginSubmit">Войти</button><span id="ownerLoginInfo" class="bad" role="status"></span></div>
     </form>
-    <p id="ownerLoginHint" class="muted"></p></section>
+    <p id="ownerLoginHint" class="muted"></p>
+</section>
+
+<div class="app-shell">
+    <div id="sidebarBackdrop" class="sidebar-backdrop"></div>
+    <aside class="sidebar" aria-label="Основная навигация">
+        <div class="sidebar-head">
+            <a href="#findings" class="brand">
+                <span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="6.5"/><path d="M20.5 20.5 15.8 15.8"/><path d="M8.5 11h5M11 8.5v5"/></svg></span>
+                AIANT <span>Monitor</span>
+            </a>
+            <button id="sidebarClose" type="button" class="ghost small sidebar-close" aria-label="Закрыть меню">
+                <svg class="icon-svg"><use href="#ic-x"/></svg>
+            </button>
+        </div>
+
+        <nav id="tabs">
+            <div class="nav-group">
+                <span class="nav-group-label">Мониторинг</span>
+                <a href="#findings" data-tab="findings"><svg class="icon-svg"><use href="#ic-sparkles"/></svg> Находки <span id="newBadge" class="badge" hidden></span></a>
+                <a href="#rules" data-tab="rules"><svg class="icon-svg"><use href="#ic-sliders"/></svg> Правила</a>
+                <a href="#chats" data-tab="chats"><svg class="icon-svg"><use href="#ic-chats"/></svg> Чаты</a>
+            </div>
+            <div class="nav-group">
+                <span class="nav-group-label">Публикация</span>
+                <a href="#content" data-tab="content"><svg class="icon-svg"><use href="#ic-file-text"/></svg> Контент <span id="contentBadge" class="badge" hidden></span></a>
+                <a href="#outgoing" data-tab="outgoing"><svg class="icon-svg"><use href="#ic-send"/></svg> Отправка <span id="outboxBadge" class="badge warn" hidden></span></a>
+                <a href="#vk" data-tab="vk"><svg class="icon-svg"><use href="#ic-globe"/></svg> ВКонтакте <span id="vkBadge" class="badge" hidden></span></a>
+                <a href="#instagram" data-tab="instagram"><svg class="icon-svg"><use href="#ic-camera"/></svg> Instagram</a>
+                <a href="#youtube" data-tab="youtube"><svg class="icon-svg"><use href="#ic-play"/></svg> YouTube</a>
+            </div>
+            <div class="nav-group">
+                <span class="nav-group-label">Доступ и ИИ</span>
+                <a href="#agents" data-tab="agents"><svg class="icon-svg"><use href="#ic-key"/></svg> Агенты <span id="agentsBadge" class="badge" hidden></span></a>
+            </div>
+            <div class="nav-group">
+                <span class="nav-group-label">Система</span>
+                <a href="#tools" data-tab="tools"><svg class="icon-svg"><use href="#ic-wrench"/></svg> Сервис</a>
+                <a href="#settings" data-tab="settings"><svg class="icon-svg"><use href="#ic-settings"/></svg> Настройки</a>
+            </div>
+        </nav>
+
+        <div class="sidebar-foot">
+            <div id="themeSwitch" class="theme-switch" role="group" aria-label="Тема оформления">
+                <button type="button" data-theme="auto" aria-pressed="true">Авто</button>
+                <button type="button" data-theme="light" aria-pressed="false">Светлая</button>
+                <button type="button" data-theme="dark" aria-pressed="false">Тёмная</button>
+            </div>
+            <button id="ownerLogout" class="secondary small" hidden>Выйти из аккаунта</button>
+        </div>
+    </aside>
+
+    <div class="workspace">
+        <header class="topbar">
+            <div class="topbar-left">
+                <button id="menuToggle" type="button" class="ghost small menu-toggle" aria-label="Открыть меню" aria-expanded="false">
+                    <svg class="icon-svg"><use href="#ic-menu"/></svg>
+                </button>
+                <span id="pageTitle" class="page-title">AIANT Monitor</span>
+            </div>
+            <div class="topbar-right">
+                <button id="cmdTrigger" type="button" class="cmd-trigger" title="Быстрый переход (Cmd/Ctrl+K)">
+                    <svg class="icon-svg"><use href="#ic-search"/></svg>
+                    <span class="cmd-label">Поиск…</span>
+                    <kbd>⌘K</kbd>
+                </button>
+                <span class="account">
+                    <a id="profileLink" class="avatar" target="_blank" rel="noopener" title="Открыть профиль в Telegram" hidden><img id="profilePhoto" alt=""></a>
+                    <span id="statusPill" class="pill">Проверяем…</span>
+                </span>
+            </div>
+        </header>
 <main>
     <section id="onboarding" hidden>
-        <h2>Первые шаги</h2>
+        <div class="head-row">
+            <h2>Первые шаги</h2>
+            <span id="onboardingCount" class="muted tabular"></span>
+        </div>
         <p>Программа читает выбранные чаты Telegram и по вашему промпту находит важное.</p>
+        <progress id="onboardingBar" class="onboarding-progress" max="4" value="0" aria-label="Прогресс настройки"></progress>
         <ol id="steps" class="steps"></ol>
     </section>
 
@@ -57,13 +137,25 @@
                 <label>Правило<select id="findingFilter">
                     <option value="">Все</option>
                 </select></label>
-                <label>Важность<select id="findingImportance">
-                    <option value="">Любая</option>
-                    <option value="high">Важно</option>
-                    <option value="medium">Важно и полезно</option>
-                </select></label>
+                <label>Важность
+                    <select id="findingImportance" hidden>
+                        <option value="">Любая</option>
+                        <option value="high">Важно</option>
+                        <option value="medium">Важно и полезно</option>
+                    </select>
+                    <div id="findingImportancePills" class="segmented" role="group" aria-label="Фильтр важности">
+                        <button type="button" data-val="" aria-pressed="true">Любая</button>
+                        <button type="button" data-val="high" aria-pressed="false">Важно</button>
+                        <button type="button" data-val="medium" aria-pressed="false">Важно и полезно</button>
+                    </div>
+                </label>
                 <label>Поиск<input id="findingSearch" type="search" placeholder="Текст, автор, чат"></label>
                 <label class="check"><input id="findingNewOnly" type="checkbox"> Только новые</label>
+            </div>
+            <div class="kbd-hint" aria-hidden="true">
+                <span><kbd>j</kbd> / <kbd>k</kbd> перемещение</span>
+                <span><kbd>o</kbd> открыть в Telegram</span>
+                <span><kbd>e</kbd> скрыть</span>
             </div>
             <div id="findingList"><p class="empty">Находки появятся после первого запуска правила.</p></div>
         </section>
@@ -71,6 +163,12 @@
 
     <!-- ===== Правила ===== -->
     <div class="tab" data-tab="rules">
+        <div class="subtabs" data-subtabs="rules" role="tablist" aria-label="Разделы правил">
+            <button type="button" role="tab" data-subtab="list" aria-selected="true">Правила</button>
+            <button type="button" role="tab" data-subtab="jobs" aria-selected="false">Последние запуски</button>
+        </div>
+
+        <div data-subtab-group="rules" data-subtab-panel="list">
         <section>
             <div class="head-row">
                 <h2>Правила</h2>
@@ -80,7 +178,7 @@
             <div id="ruleList"></div>
         </section>
 
-        <section id="ruleEditor" hidden>
+        <dialog id="ruleEditor" class="ui-drawer" data-drawer data-close-btn="ruleReset" hidden>
             <div class="head-row">
                 <h2 id="ruleEditorTitle">Новое правило</h2>
                 <button type="button" id="ruleReset" class="secondary small">Закрыть</button>
@@ -188,21 +286,27 @@
                     <span id="ruleFormInfo" role="status"></span>
                 </div>
             </form>
-        </section>
+        </dialog>
+        </div>
 
+        <div data-subtab-group="rules" data-subtab-panel="jobs" hidden>
         <section>
             <h2>Последние запуски</h2>
             <div id="jobList"></div>
         </section>
+        </div>
     </div>
 
     <!-- ===== Чаты ===== -->
     <div class="tab" data-tab="chats">
-        <div class="grid">
+        <div class="chats-split">
             <section>
                 <div class="head-row">
                     <h2>Отслеживаемые чаты</h2>
-                    <button id="groupsLoad" class="secondary small" disabled>Обновить список</button>
+                    <div class="head-actions">
+                        <span id="groupsCounter" class="muted tabular"></span>
+                        <button id="groupsLoad" class="secondary small" disabled>Обновить список</button>
+                    </div>
                 </div>
                 <p>Программа читает только отмеченные чаты: личные диалоги, группы и каналы.</p>
                 <div class="filters" id="groupTools" hidden>
@@ -234,6 +338,12 @@
 
     <!-- ===== Контент ===== -->
     <div class="tab" data-tab="content">
+        <div class="subtabs" data-subtabs="content" role="tablist" aria-label="Разделы контента">
+            <button type="button" role="tab" data-subtab="posts" aria-selected="true">Очередь постов</button>
+            <button type="button" role="tab" data-subtab="scenarios" aria-selected="false">Сценарии подготовки</button>
+        </div>
+
+        <div data-subtab-group="content" data-subtab-panel="posts">
         <section>
             <div class="head-row"><h2>Посты</h2>
                 <div>
@@ -241,47 +351,70 @@
                 </div>
             </div>
             <p class="muted">Нейросеть готовит посты. Вы проверяете и одобряете публикацию конкретной версии.</p>
-            <div class="filters"><label>Показать<select id="contentFilter" autocomplete="off">
+            <div class="filters"><label>Показать<select id="contentFilter" autocomplete="off" hidden>
                 <option value="all">Все</option>
                 <option value="review">На проверке</option>
                 <option value="working">В работе</option>
                 <option value="scheduled">Запланировано</option>
                 <option value="archive">Архив и опубликованные</option>
-            </select></label><label>Поиск<input id="contentSearch" type="search"
+            </select>
+                <div id="contentFilterPills" class="segmented" role="group" aria-label="Фильтр постов">
+                    <button type="button" data-val="all" aria-pressed="true">Все</button>
+                    <button type="button" data-val="review" aria-pressed="false">На проверке</button>
+                    <button type="button" data-val="working" aria-pressed="false">В работе</button>
+                    <button type="button" data-val="scheduled" aria-pressed="false">Запланировано</button>
+                    <button type="button" data-val="archive" aria-pressed="false">Архив</button>
+                </div>
+            </label><label>Поиск<input id="contentSearch" type="search"
                                                 placeholder="Заголовок или текст"></label></div>
             <div class="content-layout">
                 <div id="contentList"></div>
                 <div id="contentDetail"><p class="empty">Выберите пост для проверки.</p></div>
             </div>
         </section>
-        <section id="contentDraftEditor" hidden>
+        <dialog id="contentDraftEditor" class="ui-drawer wide" data-drawer data-close-btn="contentDraftClose" hidden>
             <div class="head-row"><h2 id="contentDraftTitle">Новый черновик</h2>
-                <button id="contentDraftClose" class="secondary small">Закрыть</button>
+                <button type="button" id="contentDraftClose" class="secondary small">Закрыть</button>
             </div>
             <form id="contentDraftForm">
                 <div class="grid3"><label>Заголовок<input id="contentTitle" required maxlength="200"></label><label>Канал
                     или адресат<input id="contentRecipient" required placeholder="@channel или ID"></label><label>Картинка<input
                         id="contentImageFile" type="file" accept="image/png,image/jpeg,image/webp"></label></div>
-                <label for="contentText">Текст (Markdown Telegram)</label>
-                <div id="contentFormat" class="md-bar" role="toolbar" aria-label="Форматирование">
-                    <button type="button" class="secondary small" data-md="**" title="Жирный (Ctrl+B)"><b>Ж</b></button>
-                    <button type="button" class="secondary small" data-md="_" title="Курсив (Ctrl+I)"><i>К</i></button>
-                    <button type="button" class="secondary small" data-md="__" title="Подчёркнутый (Ctrl+U)"><u>Ч</u></button>
-                    <button type="button" class="secondary small" data-md="~~" title="Зачёркнутый (Ctrl+Shift+X)"><s>З</s></button>
-                    <button type="button" class="secondary small" data-md="||" title="Спойлер (Ctrl+Shift+P)">Спойлер</button>
-                    <button type="button" class="secondary small" data-md="`" title="Код (Ctrl+Shift+M)">&lt;/&gt;</button>
-                    <button type="button" class="secondary small" data-md="link" title="Ссылка (Ctrl+K)">Ссылка</button>
-                    <button type="button" class="secondary small" data-md="quote" title="Цитата (Ctrl+Shift+.)">Цитата</button>
+                <div class="draft-split">
+                    <div>
+                        <label for="contentText">Текст (Markdown Telegram)</label>
+                        <div id="contentFormat" class="md-bar" role="toolbar" aria-label="Форматирование">
+                            <button type="button" class="secondary small" data-md="**" title="Жирный (Ctrl+B)"><b>Ж</b></button>
+                            <button type="button" class="secondary small" data-md="_" title="Курсив (Ctrl+I)"><i>К</i></button>
+                            <button type="button" class="secondary small" data-md="__" title="Подчёркнутый (Ctrl+U)"><u>Ч</u></button>
+                            <button type="button" class="secondary small" data-md="~~" title="Зачёркнутый (Ctrl+Shift+X)"><s>З</s></button>
+                            <button type="button" class="secondary small" data-md="||" title="Спойлер (Ctrl+Shift+P)">Спойлер</button>
+                            <button type="button" class="secondary small" data-md="`" title="Код (Ctrl+Shift+M)">&lt;/&gt;</button>
+                            <button type="button" class="secondary small" data-md="link" title="Ссылка (Ctrl+K)">Ссылка</button>
+                            <button type="button" class="secondary small" data-md="quote" title="Цитата (Ctrl+Shift+.)">Цитата</button>
+                        </div>
+                        <textarea id="contentText" rows="12" required maxlength="12000"></textarea>
+                        <div id="contentCharCount" class="char-counter tabular"></div>
+                        <label class="check"><input id="contentRemoveImage" type="checkbox"> Убрать текущую картинку</label>
+                        <p class="muted">До 4096 символов без картинки, до 1024 с картинкой после применения разметки. Новый
+                            файл заменяет текущую картинку.</p>
+                    </div>
+                    <div class="tg-preview-wrap">
+                        <div class="tg-preview-label">Предпросмотр Telegram</div>
+                        <div class="tg-preview-card">
+                            <img id="contentLivePreviewImg" alt="" hidden>
+                            <div id="contentLivePreviewBody" class="tg-preview-body"></div>
+                        </div>
+                    </div>
                 </div>
-                <textarea id="contentText" rows="10" required maxlength="12000"></textarea>
-                <label class="check"><input id="contentRemoveImage" type="checkbox"> Убрать текущую картинку</label>
-                <p class="muted">До 4096 символов без картинки, до 1024 с картинкой после применения разметки. Новый
-                    файл заменяет текущую картинку.</p>
                 <div class="actions">
                     <button>Сохранить версию</button>
                     <span id="contentDraftInfo" role="status"></span></div>
             </form>
-        </section>
+        </dialog>
+        </div>
+
+        <div data-subtab-group="content" data-subtab-panel="scenarios" hidden>
         <section id="contentScenarios">
             <div class="head-row"><h2>Сценарии подготовки</h2>
                 <button id="contentScenarioNew" class="secondary small">+ Сценарий</button>
@@ -289,7 +422,11 @@
             <p class="muted">Один запуск готовит один пост. Расписание работает, пока приложение запущено. Внешний агент
                 должен подключиться и забрать задачу.</p>
             <div id="contentScenarioList"></div>
+            <dialog class="ui-drawer" data-drawer-watch="contentScenarioForm" data-close-btn="csClose">
             <form id="contentScenarioForm" hidden>
+                <div class="head-row">
+                    <h2>Сценарий подготовки</h2>
+                </div>
                 <fieldset>
                     <legend>1. Задание</legend>
                     <div class="grid3"><label>Название<input id="csName" required maxlength="120"></label><label>Канал
@@ -349,9 +486,11 @@
                     <button id="csClose" type="button" class="secondary">Закрыть</button>
                     <span id="csInfo" role="status"></span></div>
             </form>
+            </dialog>
             <p class="muted">Ключи и разрешения агентам выдаются во вкладке «Агенты». Для сценария
                 выберите агента ниже.</p>
         </section>
+        </div>
     </div>
 
     <!-- ===== Отправка ===== -->
@@ -361,17 +500,20 @@
                 <button id="vkRefresh" class="secondary small">Обновить</button>
             </div>
             <p id="vkStatus" class="muted">Загрузка…</p>
-            <form id="vkConnectForm">
-                <label>Ключ доступа сообщества<input id="vkToken" type="password" autocomplete="off"
-                                                    placeholder="vk1.a.…"></label>
-                <p class="muted">Группа → Управление → Дополнительно → Работа с API → «Создать ключ», отметить все права.
-                    Ключ можно задать и в .env (VK_COMMUNITY_TOKEN) — тогда поле оставьте пустым. Ключ хранится только
-                    на этом компьютере и в браузер не возвращается.</p>
-                <div class="actions">
-                    <button id="vkConnect">Подключить</button>
-                    <button id="vkDisconnect" type="button" class="secondary" hidden>Отключить</button>
-                    <span id="vkConnectInfo" role="status"></span></div>
-            </form>
+            <details id="vkConnectDetails" class="more" open>
+                <summary>Настройки подключения</summary>
+                <form id="vkConnectForm">
+                    <label>Ключ доступа сообщества<input id="vkToken" type="text" class="secret-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-bwignore
+                                                        placeholder="vk1.a.…"></label>
+                    <p class="muted">Группа → Управление → Дополнительно → Работа с API → «Создать ключ», отметить все права.
+                        Ключ можно задать и в .env (VK_COMMUNITY_TOKEN) — тогда поле оставьте пустым. Ключ хранится только
+                        на этом компьютере и в браузер не возвращается.</p>
+                    <div class="actions">
+                        <button id="vkConnect">Подключить</button>
+                        <button id="vkDisconnect" type="button" class="secondary" hidden>Отключить</button>
+                        <span id="vkConnectInfo" role="status"></span></div>
+                </form>
+            </details>
             <details class="more">
                 <summary>Что умеет ключ сообщества</summary>
                 <p class="muted">Можно: посты сразу и по расписанию (отложенные записи выпускает сам VK), фото из альбома
@@ -381,6 +523,14 @@
                     способом: они сами появятся в библиотеке. Удалить или поправить пост — в интерфейсе VK.</p>
             </details>
         </section>
+        <div id="vkWorkspace" hidden>
+            <div class="subtabs" data-subtabs="vk" role="tablist" aria-label="Разделы ВКонтакте">
+                <button type="button" role="tab" data-subtab="publish" aria-selected="true">Публикация</button>
+                <button type="button" role="tab" data-subtab="library" aria-selected="false">Библиотека фото</button>
+                <button type="button" role="tab" data-subtab="events" aria-selected="false">События</button>
+                <button type="button" role="tab" data-subtab="history" aria-selected="false">История постов</button>
+            </div>
+            <div data-subtab-group="vk" data-subtab-panel="publish">
         <section id="vkComposer" hidden>
             <h2>Новый пост</h2>
             <form id="vkPostForm">
@@ -405,7 +555,7 @@
                     <div class="grid3"><label>Репозиторий GitHub<input id="vkRssRepo" placeholder="owner/bimbam-feed" required></label>
                         <label>Ветка<input id="vkRssBranch" placeholder="main"></label>
                         <label>Адрес сайта<input id="vkRssBase" placeholder="https://owner.github.io/bimbam-feed"></label></div>
-                    <label>Токен GitHub<input id="vkRssToken" type="password" autocomplete="off" placeholder="github_pat_…"></label>
+                    <label>Токен GitHub<input id="vkRssToken" type="text" class="secret-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-bwignore placeholder="github_pat_…"></label>
                     <p class="muted">Публичный репозиторий с включённым GitHub Pages (ветка main, корень). Токен: GitHub →
                         Settings → Developer settings → Fine-grained tokens, доступ только к этому репозиторию,
                         Contents: Read and write. Можно задать в .env (VK_RSS_GITHUB_TOKEN). В группе VK: Управление →
@@ -420,6 +570,8 @@
             </form>
             <div id="vkRssItems"></div>
         </section>
+            </div>
+            <div data-subtab-group="vk" data-subtab-panel="library" hidden>
         <section id="vkLibrary" hidden>
             <div class="head-row"><h2>Библиотека картинок</h2></div>
             <p class="muted">Фото из альбомов группы. Новые добавляются сами, пока программа запущена. Старые фото можно
@@ -431,15 +583,21 @@
             </form>
             <div id="vkPhotos" class="vk-photos"></div>
         </section>
+            </div>
+            <div data-subtab-group="vk" data-subtab-panel="history" hidden>
         <section id="vkPostsBox" hidden>
             <h2>Посты из Monitor</h2>
             <div id="vkPosts"></div>
         </section>
+            </div>
+            <div data-subtab-group="vk" data-subtab-panel="events" hidden>
         <section id="vkEventsBox" hidden>
             <h2>События группы</h2>
             <p class="muted">Комментарии и сообщения, пока программа запущена. Ответ уходит от имени группы.</p>
             <div id="vkEvents"></div>
         </section>
+            </div>
+        </div>
     </div>
 
     <!-- ===== Instagram ===== -->
@@ -449,18 +607,21 @@
                 <button id="igRefresh" class="secondary small">Обновить</button>
             </div>
             <p id="igStatus" class="muted">Загрузка…</p>
-            <form id="igConnectForm">
-                <label>Ключ доступа<input id="igToken" type="password" autocomplete="off" placeholder="EAA…"></label>
-                <label>ID аккаунта Instagram<input id="igUserId" inputmode="numeric" autocomplete="off" placeholder="1784…"></label>
-                <p class="muted">Ключ и ID берутся в панели разработчика Meta: «Сценарии использования» → Instagram API →
-                    «API setup with Unified login» → «Сгенерируйте маркеры доступа». Нужен профессиональный аккаунт.
-                    Можно задать в .env (INSTAGRAM_ACCESS_TOKEN, INSTAGRAM_USER_ID) — тогда поля оставьте пустыми.
-                    Ключ хранится только в private.</p>
-                <div class="actions">
-                    <button id="igConnect">Подключить</button>
-                    <button id="igDisconnect" type="button" class="secondary" hidden>Отключить</button>
-                    <span id="igConnectInfo" role="status"></span></div>
-            </form>
+            <details id="igConnectDetails" class="more" open>
+                <summary>Настройки подключения</summary>
+                <form id="igConnectForm">
+                    <label>Ключ доступа<input id="igToken" type="text" class="secret-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-bwignore placeholder="EAA…"></label>
+                    <label>ID аккаунта Instagram<input id="igUserId" inputmode="numeric" autocomplete="off" placeholder="1784…"></label>
+                    <p class="muted">Ключ и ID берутся в панели разработчика Meta: «Сценарии использования» → Instagram API →
+                        «API setup with Unified login» → «Сгенерируйте маркеры доступа». Нужен профессиональный аккаунт.
+                        Можно задать в .env (INSTAGRAM_ACCESS_TOKEN, INSTAGRAM_USER_ID) — тогда поля оставьте пустыми.
+                        Ключ хранится только в private.</p>
+                    <div class="actions">
+                        <button id="igConnect">Подключить</button>
+                        <button id="igDisconnect" type="button" class="secondary" hidden>Отключить</button>
+                        <span id="igConnectInfo" role="status"></span></div>
+                </form>
+            </details>
             <details class="more">
                 <summary>Что умеет агент в Instagram</summary>
                 <p class="muted">Публиковать рилсы, фото, карусели и сторис сразу или по расписанию, отвечать на комментарии,
@@ -479,6 +640,7 @@
             <div id="igMedia"></div>
         </section>
     </div>
+
     <!-- ===== YouTube ===== -->
     <div class="tab" data-tab="youtube">
         <section id="ytConnection">
@@ -486,20 +648,23 @@
                 <button id="ytRefresh" class="secondary small">Обновить</button>
             </div>
             <p id="ytStatus" class="muted">Загрузка…</p>
-            <form id="ytConnectForm">
-                <div id="ytClientFields">
-                    <label>Client ID<input id="ytClientId" autocomplete="off" placeholder="1234…apps.googleusercontent.com"></label>
-                    <label>Client secret<input id="ytClientSecret" type="password" autocomplete="off" placeholder="GOCSPX-…"></label>
-                </div>
-                <p class="muted">Нужен OAuth-клиент типа «Desktop app» из Google Cloud: включите YouTube Data API v3, на экране согласия
-                    добавьте себя в тестировщики и нажмите «Publish app» (иначе доступ слетает через 7 дней), затем Credentials →
-                    OAuth client ID → Desktop app. Можно задать в .env (YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET) — тогда поля оставьте пустыми.
-                    После «Подключить» откроется окно Google: выберите канал и разрешите доступ. Ключ канала хранится только в private.</p>
-                <div class="actions">
-                    <button id="ytConnect">Подключить</button>
-                    <button id="ytDisconnect" type="button" class="secondary" hidden>Отключить</button>
-                    <span id="ytConnectInfo" role="status"></span></div>
-            </form>
+            <details id="ytConnectDetails" class="more" open>
+                <summary>Настройки подключения</summary>
+                <form id="ytConnectForm">
+                    <div id="ytClientFields">
+                        <label>Client ID<input id="ytClientId" autocomplete="off" placeholder="1234…apps.googleusercontent.com"></label>
+                        <label>Client secret<input id="ytClientSecret" type="text" class="secret-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-bwignore placeholder="GOCSPX-…"></label>
+                    </div>
+                    <p class="muted">Нужен OAuth-клиент типа «Desktop app» из Google Cloud: включите YouTube Data API v3, на экране согласия
+                        добавьте себя в тестировщики и нажмите «Publish app» (иначе доступ слетает через 7 дней), затем Credentials →
+                        OAuth client ID → Desktop app. Можно задать в .env (YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET) — тогда поля оставьте пустыми.
+                        После «Подключить» откроется окно Google: выберите канал и разрешите доступ. Ключ канала хранится только в private.</p>
+                    <div class="actions">
+                        <button id="ytConnect">Подключить</button>
+                        <button id="ytDisconnect" type="button" class="secondary" hidden>Отключить</button>
+                        <span id="ytConnectInfo" role="status"></span></div>
+                </form>
+            </details>
             <details class="more">
                 <summary>Что умеет агент в YouTube</summary>
                 <p class="muted">Загружать видео и Shorts на канал сразу или с отложенной публикацией (её выполняет сам YouTube),
@@ -514,6 +679,29 @@
         </section>
     </div>
     <div class="tab" data-tab="outgoing">
+        <section id="approvalBanner" class="approval-banner" hidden>
+            <div class="head-row">
+                <h2 id="approvalBannerTitle">Ожидают подтверждения</h2>
+                <button id="approvalBannerFilter" type="button" class="small">Показать только на подтверждении</button>
+            </div>
+            <p class="muted">Агенты или правила подготовили исходящие действия. Проверьте адресата и текст в журнале ниже перед отправкой.</p>
+        </section>
+        <div class="grid">
+        <section>
+            <div class="head-row">
+                <h2>Журнал отправки</h2>
+                <label>Статус<select id="outboxFilter">
+                    <option value="">Все</option>
+                    <option value="awaiting_approval">На подтверждении</option>
+                    <option value="pending">Ожидает</option>
+                    <option value="sent">Отправлено</option>
+                    <option value="failed">Ошибка</option>
+                    <option value="unknown">Неизвестно</option>
+                    <option value="cancelled">Отменено</option>
+                </select></label>
+            </div>
+            <div id="outboxList"></div>
+        </section>
         <section>
             <h2>Сообщение от вашего аккаунта</h2>
             <form id="sendForm" class="rule-form">
@@ -538,25 +726,12 @@
             <p class="muted">Без времени сообщение отправится сразу. Очередь сохраняется после перезапуска, но в момент
                 отправки программа должна работать.</p>
         </section>
-        <section>
-            <div class="head-row">
-                <h2>Журнал отправки</h2>
-                <label>Статус<select id="outboxFilter">
-                    <option value="">Все</option>
-                    <option value="awaiting_approval">На подтверждении</option>
-                    <option value="pending">Ожидает</option>
-                    <option value="sent">Отправлено</option>
-                    <option value="failed">Ошибка</option>
-                    <option value="unknown">Неизвестно</option>
-                    <option value="cancelled">Отменено</option>
-                </select></label>
-            </div>
-            <div id="outboxList"></div>
-        </section>
+        </div>
     </div>
 
     <!-- ===== Сервис ===== -->
     <div class="tab" data-tab="tools">
+        <div class="grid">
         <section>
             <h2>Найти chatId</h2>
             <form id="resolveForm" class="rule-form">
@@ -568,10 +743,41 @@
                 ID можно получить, только если аккаунт состоит в чате.</p>
             <div id="resolveList"></div>
         </section>
+        <section>
+            <h2>Локальный API и MCP</h2>
+            <p class="muted">AIANT Monitor слушает только локальный адрес и доступен ИИ-агентам (Codex, Claude Code) по ключам из раздела «Агенты».</p>
+            <div class="api-facts">
+                <div class="api-fact-row">
+                    <div>
+                        <small>Базовый URL</small>
+                        <code id="localApiUrl">http://127.0.0.1:7373</code>
+                    </div>
+                    <button id="copyLocalApi" type="button" class="secondary small">Скопировать</button>
+                </div>
+                <div class="api-fact-row">
+                    <div>
+                        <small>Справка API (live)</small>
+                        <code>/v1/help</code>
+                    </div>
+                    <a href="/v1/help" target="_blank" rel="noopener" class="button secondary small">Открыть ↗</a>
+                </div>
+            </div>
+            <div class="actions">
+                <a href="#agents" class="button small">Управление ключами агентов</a>
+            </div>
+        </section>
+        </div>
     </div>
 
     <!-- ===== Агенты ===== -->
     <div class="tab" data-tab="agents">
+        <div class="subtabs" data-subtabs="agents" role="tablist" aria-label="Разделы агентов">
+            <button type="button" role="tab" data-subtab="keys" aria-selected="true">Ключи доступа</button>
+            <button type="button" role="tab" data-subtab="governance" aria-selected="false">Предложения и передача</button>
+            <button type="button" role="tab" data-subtab="danger" aria-selected="false">Опасная зона</button>
+        </div>
+
+        <div data-subtab-group="agents" data-subtab-panel="keys">
         <section id="agents">
             <div class="head-row">
                 <h2>Доступ агентов</h2>
@@ -584,12 +790,15 @@
                 Агент видит только чаты, отмеченные в разделе «Чаты». С правами «все отмеченные чаты» новый чат
                 становится доступен сразу: достаточно отметить его, ключ менять не нужно.</p>
             <span id="securityAgentsInfo" role="status"></span>
-            <div id="securityIssued" class="issued" hidden>
-                <p><strong>Ключ выдан.</strong> Скопируйте инструкцию и отправьте агенту сейчас: повторно ключ не показывается.</p>
+            <dialog id="securityIssued" class="ui-dialog ui-modal issued" data-drawer data-close-btn="securityKeyHide" hidden>
+                <div class="head-row"><h2>Ключ выдан</h2></div>
+                <p>Скопируйте инструкцию и отправьте агенту сейчас: повторно ключ не показывается.</p>
                 <textarea id="securityKey" rows="9" readonly autocomplete="off" aria-label="Инструкция с ключом"></textarea>
-                <button id="securityKeyCopy">Скопировать</button>
-                <button id="securityKeyHide" class="secondary">Скрыть и очистить</button>
-            </div>
+                <div class="actions">
+                    <button id="securityKeyCopy">Скопировать</button>
+                    <button id="securityKeyHide" class="secondary">Скрыть и очистить</button>
+                </div>
+            </dialog>
             <div id="securityAgents" class="agent-list"></div>
             <details class="more" id="securityExpired" hidden>
                 <summary id="securityExpiredTitle">Истёкшие ключи</summary>
@@ -598,7 +807,7 @@
             </details>
         </section>
 
-        <section id="securityAgentPanel" hidden>
+        <dialog id="securityAgentPanel" class="ui-drawer wide" data-drawer data-close-btn="securityAgentCancel" hidden>
             <form id="securityAgentForm">
                 <div class="head-row"><h2 id="securityAgentFormTitle">Новый ключ</h2></div>
                 <p id="securityAgentEditNote" class="muted" hidden>Ключ останется прежним, агенту ничего пересылать не нужно. Новые права действуют сразу.</p>
@@ -671,9 +880,11 @@
                     <span id="securityAgentInfo" role="status"></span>
                 </div>
             </form>
-        </section>
+        </dialog>
+        </div>
 
-        <section>
+        <div data-subtab-group="agents" data-subtab-panel="danger" hidden>
+        <section class="danger-zone">
             <h2>Доступ без токена</h2>
             <label class="check"><input id="securityTokenless" type="checkbox"><span>Разрешить агентам API без токена</span></label>
             <p class="muted">По умолчанию выключено. Любой процесс на этом компьютере получит все права в отмеченных
@@ -681,7 +892,9 @@
                 поручению, без токена невозможно. Удобнее выдать ключ с правами «во всех отмеченных чатах».</p>
             <span id="securityTokenlessInfo" role="status"></span>
         </section>
+        </div>
 
+        <div data-subtab-group="agents" data-subtab-panel="governance" hidden>
         <div class="grid">
             <section>
                 <h2>Предложения правил <span id="securityProposalsCount" class="badge" hidden></span></h2>
@@ -705,10 +918,18 @@
                 <div id="securityGrants"></div>
             </section>
         </div>
+        </div>
     </div>
 
     <!-- ===== Настройки ===== -->
     <div class="tab" data-tab="settings">
+        <div class="subtabs" data-subtabs="settings" role="tablist" aria-label="Разделы настроек">
+            <button type="button" role="tab" data-subtab="general" aria-selected="true">Telegram и безопасность</button>
+            <button type="button" role="tab" data-subtab="llm" aria-selected="false">Модели (LLM)</button>
+            <button type="button" role="tab" data-subtab="storage" aria-selected="false">Хранилище</button>
+        </div>
+
+        <div data-subtab-group="settings" data-subtab-panel="general">
         <div class="grid">
             <section id="connection">
                 <h2>Telegram</h2>
@@ -718,7 +939,7 @@
                     <form id="configForm">
                         <label>App api_id<input id="apiId" inputmode="numeric" required
                                                 placeholder="Числовой ID"></label>
-                        <label>App api_hash<input id="apiHash" type="password" autocomplete="off" required
+                        <label>App api_hash<input id="apiHash" type="text" class="secret-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-bwignore required
                                                   placeholder="32 символа"></label>
                         <button>Сохранить на этом компьютере</button>
                     </form>
@@ -763,7 +984,9 @@
                 <p class="muted">Ключи агентов выдаются и меняются во вкладке <a href="#agents">«Агенты»</a>.</p>
             </section>
         </div>
+        </div>
 
+        <div data-subtab-group="settings" data-subtab-panel="storage" hidden>
         <section id="storageBox">
             <div class="head-row"><h2>Хранилище</h2>
                 <button id="storageRefresh" class="secondary small">Обновить</button>
@@ -773,19 +996,20 @@
                 и картинки, на которые есть ссылки, сохраняются.</p>
             <div id="storageList"></div>
         </section>
+        </div>
 
+        <div data-subtab-group="settings" data-subtab-panel="llm" hidden>
         <section id="llmBox">
             <h2>Кто разбирает сообщения</h2>
             <p>Промпт правила выполняет выбранный исполнитель. С локальной моделью переписка не покидает компьютер.</p>
             <form id="llmForm">
                 <fieldset>
                     <legend>Исполнитель по умолчанию</legend>
-                    <label class="radio"><input type="radio" name="defaultWorker" value="ollama"> Локальная модель
-                        (Ollama)</label>
-                    <label class="radio"><input type="radio" name="defaultWorker" value="api"> Облачная модель по
-                        API-ключу</label>
-                    <label class="radio"><input type="radio" name="defaultWorker" value="agent"> Внешний ИИ-агент через
-                        API программы</label>
+                    <div class="worker-cards">
+                    <label class="radio"><input type="radio" name="defaultWorker" value="ollama"><span>Локальная модель (Ollama)<small>Приватно, переписка не покидает компьютер.</small></span></label>
+                    <label class="radio"><input type="radio" name="defaultWorker" value="api"><span>Облачная модель по API-ключу<small>OpenAI-совместимый эндпоинт.</small></span></label>
+                    <label class="radio"><input type="radio" name="defaultWorker" value="agent"><span>Внешний ИИ-агент<small>Забирает задачи через локальный API.</small></span></label>
+                    </div>
                     <label class="check muted"><input id="llmAll" type="checkbox"> Показать настройки всех исполнителей</label>
                 </fieldset>
                 <div class="cols">
@@ -801,7 +1025,7 @@
                         <legend>API (OpenAI-совместимый)</legend>
                         <label>Адрес<input id="apiUrl" placeholder="https://api.openai.com/v1"></label>
                         <label>Модель<input id="apiModel" placeholder="gpt-4.1-mini"></label>
-                        <label>Ключ<input id="apiKey" type="password" autocomplete="off" placeholder="sk-…"><small
+                        <label>Ключ<input id="apiKey" type="text" class="secret-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-bwignore placeholder="sk-…"><small
                                 id="apiKeyInfo"></small></label>
                         <button type="button" class="secondary small" data-check="api">Проверить связь</button>
                     </fieldset>
@@ -816,10 +1040,25 @@
                     <span id="llmSaved" role="status"></span></div>
             </form>
         </section>
+        </div>
     </div>
 
-    <footer>AIANT Monitor · локальное приложение · мониторинг и отправка от вашего аккаунта</footer>
+    <footer>AIANT Monitor · локальное приложение · мониторинг и отправка от вашего аккаунта · <code>⌘K</code> для быстрого перехода</footer>
 </main>
+    </div>
+</div>
+<dialog id="cmdDialog" class="ui-dialog" aria-label="Командная палитра">
+    <div class="cmd-box">
+        <div class="cmd-input-wrap">
+            <svg class="icon-svg"><use href="#ic-search"/></svg>
+            <input id="cmdInput" type="search" placeholder="Перейти к разделу или действию…" autocomplete="off">
+        </div>
+        <div id="cmdList" class="cmd-list" role="listbox"></div>
+    </div>
+</dialog>
+<dialog id="lightboxDialog" class="lightbox" aria-label="Просмотр изображения">
+    <img id="lightboxImg" alt="">
+</dialog>
 <div id="toasts" aria-live="polite"></div>
 <script type="module" src="/app.js"></script>
 </body>

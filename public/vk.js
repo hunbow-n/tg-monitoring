@@ -63,6 +63,8 @@ export function initVk({api, action, busy, toast}) {
         }
         $('vkDisconnect').hidden = !c || status.tokenSource === 'env';
         $('vkConnect').textContent = c ? 'Переподключить' : 'Подключить';
+        if ($('vkConnectDetails')) $('vkConnectDetails').open = !c;
+        if ($('vkWorkspace')) $('vkWorkspace').hidden = !c;
         for (const id of ['vkComposer', 'vkRssBox', 'vkLibrary', 'vkPostsBox', 'vkEventsBox']) $(id).hidden = !c;
     }
 

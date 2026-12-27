@@ -1,0 +1,49 @@
+@layer reset {
+    *, *::before, *::after {
+        box-sizing: border-box;
+    }
+
+    html {
+        -webkit-text-size-adjust: 100%;
+        text-size-adjust: 100%;
+        scroll-behavior: smooth;
+    }
+
+    body {
+        margin: 0;
+        min-height: 100dvh;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+    }
+
+    [hidden] {
+        display: none !important;
+    }
+
+    /* WCAG 2.2 SC 2.4.11: keep focused elements clear of sticky chrome */
+    :is(a, button, input, select, textarea, summary, [tabindex]) {
+        scroll-margin-top: 76px;
+        scroll-margin-bottom: 76px;
+    }
+
+    img, svg {
+        display: block;
+        max-width: 100%;
+    }
+
+    button, input, select, textarea {
+        font: inherit;
+        color: inherit;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        html {
+            scroll-behavior: auto;
+        }
+        *, *::before, *::after {
+            animation-duration: 0.01ms !important;
+            animation-iteration-count: 1 !important;
+            transition-duration: 0.01ms !important;
+        }
+    }
+}

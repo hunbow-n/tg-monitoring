@@ -32,6 +32,7 @@ export function initYoutube({api, action, busy}) {
         $('ytClientFields').hidden = status?.clientSource === 'env';
         $('ytDisconnect').hidden = !c;
         $('ytConnect').textContent = c ? 'Переподключить' : 'Подключить';
+        if ($('ytConnectDetails')) $('ytConnectDetails').open = !c;
         $('ytPublicationsBox').hidden = !c;
     }
 

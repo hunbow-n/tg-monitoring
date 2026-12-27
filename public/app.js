@@ -4,6 +4,7 @@ import {initVk} from './vk.js';
 import {initInstagram} from './instagram.js';
 import {initYoutube} from './youtube.js';
 import {initSecurity, ownerSession, signedOut} from './security.js';
+import {emptyState, initUiEnhancements, registerCommandSources, selectSubtab, syncPageTitle} from './ui.js';
 
 const $ = id => document.getElementById(id);
 let token = '', phase = '', lastPhase = '', configured = false;
@@ -163,6 +164,7 @@ function showTab() {
     activeTab = tab;
     for (const t of document.querySelectorAll('.tab')) t.hidden = t.dataset.tab !== tab;
     for (const a of document.querySelectorAll('#tabs a')) a.classList.toggle('active', a.dataset.tab === tab);
+    syncPageTitle(tab);
     window.scrollTo(0, 0);
     if (tab === 'findings') {
         highlightSince = seenAt;
@@ -181,6 +183,12 @@ function renderSteps() {
         [!rulesLoaded || rules.length > 0, 'Создайте правило: что искать и как часто', 'rules'],
     ];
     $('onboarding').hidden = steps.every(s => s[0]) || activeTab !== 'findings';
+    const doneCount = steps.filter(s => s[0]).length;
+    if ($('onboardingCount')) $('onboardingCount').textContent = `${doneCount} из ${steps.length}`;
+    if ($('onboardingBar')) {
+        $('onboardingBar').max = steps.length;
+        $('onboardingBar').value = doneCount;
+    }
     if (!changed('steps', steps.map(s => s[0]))) return;
     $('steps').replaceChildren(...steps.map(([ok, text, tab], i) => {
         const li = el('li', ok ? 'done' : '');
@@ -305,6 +313,7 @@ function updateSaveBar() {
     const dirty = !sameSet(selected, saved);
     $('saveBar').classList.toggle('dirty', dirty);
     $('saved').textContent = `Отмечено: ${selected.size}` + (dirty ? ' · не сохранено' : '');
+    if ($('groupsCounter')) $('groupsCounter').textContent = groups.length ? `Выбрано: ${selected.size} из ${groups.length}` : '';
     $('save').disabled = !dirty;
     for (const span of document.querySelectorAll('#groups .count')) {
         const all = sectionIds(span.dataset.key);
@@ -459,7 +468,10 @@ async function loadTopics(groupSelect, topicSelect, value) {
     }
 }
 
-$('readGroup').onchange = () => loadTopics($('readGroup'), $('readTopic'), 0);
+$('readGroup').onchange = async () => {
+    await loadTopics($('readGroup'), $('readTopic'), 0);
+    if ($('readGroup').value) void action(() => busy($('readBtn'), () => readPage(true)), 'readInfo');
+};
 $('ruleGroup').onchange = () => loadTopics($('ruleGroup'), $('ruleTopic'), 0);
 
 // ---- Чтение сообщений ----
@@ -722,7 +734,13 @@ function renderRules() {
     if (!changed('rules', [rules, editingRule?.id, selectedGroups.length])) return;
     $('ruleList').replaceChildren();
     if (!rules.length) {
-        $('ruleList').append(el('p', 'empty', 'Правил пока нет. Создайте первое: что искать и как часто.'));
+        $('ruleList').append(emptyState({
+            icon: 'ic-sliders',
+            title: 'Правил мониторинга пока нет',
+            text: 'Создайте первое правило: выберите чат, опишите промптом, что искать, и задайте интервал проверки.',
+            ctaText: '+ Создать правило',
+            onCta: () => openEditor(null)
+        }));
         return;
     }
     for (const r of rules) {
@@ -730,8 +748,26 @@ function renderRules() {
         const head = el('div', 'card-head');
         head.append(el('strong', null, r.name), el('span', 'chip', r.enabled ? `каждые ${r.intervalMinutes} мин` : 'выключено'), el('span', 'chip', WORKER_NAMES[r.worker || 'default']));
         if (editingRule?.id === r.id) head.append(el('span', 'chip new', 'редактируется'));
+        const sw = el('button', 'switch');
+        sw.type = 'button';
+        sw.setAttribute('role', 'switch');
+        sw.setAttribute('aria-checked', String(!!r.enabled));
+        sw.setAttribute('aria-label', (r.enabled ? 'Выключить' : 'Включить') + ' правило ' + r.name);
+        sw.onclick = () => action(async () => {
+            sw.disabled = true;
+            try {
+                await api(`rules/${r.id}/toggle`, {});
+                await loadRules();
+            } finally {
+                sw.disabled = false;
+            }
+        });
+        head.append(sw);
         const meta = el('p', 'muted', `${groupTitle(r.groupId)} · ${topicLabel(r.groupId, r.topicId)} · последний запуск: ${fmtMs(r.lastRunAt)}${r.enabled ? ' · следующий: ' + fmtMs(r.nextRun) : ''}`);
-        card.append(head, meta, el('p', 'prompt', r.prompt));
+        const promptEl = el('p', 'prompt clamped', r.prompt);
+        promptEl.title = 'Нажмите, чтобы развернуть или свернуть промпт';
+        promptEl.onclick = () => promptEl.classList.toggle('expanded');
+        card.append(head, meta, promptEl);
         if (r.action?.mode && r.action.mode !== 'none') card.append(el('p', 'muted', `При находке: ${{
             notify: 'уведомление',
             dm: 'личное сообщение автору',
@@ -748,10 +784,6 @@ function renderRules() {
         btn('Запустить сейчас', async () => {
             const d = await api(`rules/${r.id}/run`, {});
             toast(d.added ? 'Запуск поставлен в очередь' : 'Правило уже в очереди');
-            await loadRules();
-        });
-        btn(r.enabled ? 'Выключить' : 'Включить', async () => {
-            await api(`rules/${r.id}/toggle`, {});
             await loadRules();
         });
         btn('Изменить', async () => openEditor(r));
@@ -827,7 +859,6 @@ async function loadRules() {
     renderRules();
     renderJobs(data.jobs);
     renderSteps();
-    if (first && !rules.length) openEditor(null);
     fillSelect($('findingFilter'), [['', 'Все'], ...rules.map(r => [r.id, r.name])], $('findingFilter').value);
 }
 
@@ -1046,6 +1077,15 @@ const outboxSender = m => m.ruleId ? 'правило «' + (rules.find(r => r.id
         : m.source === 'content' ? 'контент-план' : 'вы';
 
 function renderOutbox() {
+    const awaitingCount = outbox.filter(m => m.status === 'awaiting_approval').length;
+    if ($('outboxBadge')) {
+        $('outboxBadge').hidden = !awaitingCount;
+        $('outboxBadge').textContent = awaitingCount ? String(awaitingCount) : '';
+    }
+    if ($('approvalBanner')) {
+        $('approvalBanner').hidden = !awaitingCount;
+        if ($('approvalBannerTitle')) $('approvalBannerTitle').textContent = `Ожидают подтверждения: ${awaitingCount}`;
+    }
     const filter = $('outboxFilter').value;
     const list = outbox.filter(m => !filter || m.status === filter).slice(0, 100);
     if (!changed('outbox', list)) return;
@@ -1140,6 +1180,12 @@ async function loadOutbox() {
 }
 
 $('outboxFilter').onchange = renderOutbox;
+if ($('approvalBannerFilter')) {
+    $('approvalBannerFilter').onclick = () => {
+        $('outboxFilter').value = 'awaiting_approval';
+        renderOutbox();
+    };
+}
 
 // ---- Сервис: поиск chatId ----
 const PEER_TYPE = {user: 'пользователь', bot: 'бот', group: 'группа', supergroup: 'супергруппа', forum: 'форум', channel: 'канал'};
@@ -1182,6 +1228,45 @@ $('resolveForm').onsubmit = e => {
 };
 
 async function init() {
+    initUiEnhancements();
+    registerCommandSources(() => {
+        const items = [];
+        for (const g of selectedGroups.slice(0, 30)) {
+            items.push({
+                label: 'Чат: ' + (g.title || g.id),
+                hint: 'Открыть сообщения',
+                run: () => {
+                    location.hash = '#chats';
+                    setTimeout(() => {
+                        $('readGroup').value = g.id;
+                        $('readGroup').dispatchEvent(new Event('change'));
+                    }, 30);
+                }
+            });
+        }
+        for (const r of rules) {
+            items.push({
+                label: 'Правило: ' + r.name,
+                hint: r.enabled ? 'Редактировать' : 'Выключено',
+                run: () => {
+                    location.hash = '#rules';
+                    selectSubtab('rules', 'list');
+                    setTimeout(() => openEditor(r), 30);
+                }
+            });
+        }
+        for (const a of (securityController?.agents() || [])) {
+            items.push({
+                label: 'Агент: ' + a.name,
+                hint: 'Ключи доступа',
+                run: () => {
+                    location.hash = '#agents';
+                    selectSubtab('agents', 'keys');
+                }
+            });
+        }
+        return items;
+    });
     try {
         token = await ownerSession();
     } catch (e) {
@@ -1218,6 +1303,7 @@ async function init() {
     });
     const loadVk = initVk({api, action, busy, toast});
     const loadInstagram = initInstagram({api, action, busy});
+    const loadYoutube = initYoutube({api, action, busy});
     showTab();
     await action(loadLlm, 'llmSaved');
     await action(loadRules);
@@ -1226,7 +1312,6 @@ async function init() {
     await action(loadContent);
     await action(loadVk);
     await action(loadInstagram);
-    const loadYoutube = initYoutube({api, action, busy});
     await action(loadYoutube);
     setInterval(() => {
         // Фоновый опрос молчит при ошибках: недоступность сервера видна в шапке.

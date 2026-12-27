@@ -20,6 +20,7 @@ export async function ownerSession() {
 
 export function signedOut(message = '') {
     const $ = id => document.getElementById(id);
+    document.body.classList.add('is-signed-out');
     for (const node of document.querySelectorAll('main,nav,#toasts')) node.replaceChildren();
     $('statusPill').textContent = 'Требуется вход';
     $('ownerLogout').hidden = true;
@@ -407,6 +408,10 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
         if (!pending.length) $('securityProposals').append(node('p', 'Новых предложений нет.', 'muted'));
         $('securityProposalsCount').textContent = pending.length ? String(pending.length) : '';
         $('securityProposalsCount').hidden = !pending.length;
+        if ($('agentsBadge')) {
+            $('agentsBadge').textContent = pending.length ? String(pending.length) : '';
+            $('agentsBadge').hidden = !pending.length;
+        }
         return agents;
     }
 

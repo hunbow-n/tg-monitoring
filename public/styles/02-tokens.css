@@ -1,0 +1,116 @@
+@layer tokens {
+    :root {
+        color-scheme: light dark;
+    }
+
+    :root[data-theme="light"] {
+        color-scheme: light;
+    }
+
+    :root[data-theme="dark"] {
+        color-scheme: dark;
+    }
+
+    :root {
+
+        /* === Tier 1 & 2: Perceptual OKLCH Semantic Palette (Forest Sage H≈156) === */
+        --bg-canvas: light-dark(oklch(96.8% 0.006 145), oklch(15.5% 0.008 155));
+        --bg-sidebar: light-dark(oklch(95.2% 0.008 148), oklch(13.5% 0.008 155));
+        --bg-surface: light-dark(oklch(100% 0 0), oklch(19.5% 0.009 155));
+        --bg-surface-subtle: light-dark(oklch(97.6% 0.005 148), oklch(23% 0.01 155));
+        --bg-surface-elevated: light-dark(oklch(100% 0 0), oklch(22% 0.01 155));
+        --bg-hover: light-dark(oklch(93.8% 0.012 150), oklch(25.5% 0.012 155));
+
+        --border-subtle: light-dark(oklch(91.5% 0.01 148), oklch(26% 0.012 155));
+        --border-default: light-dark(oklch(87% 0.014 148), oklch(31% 0.014 155));
+        --border-strong: light-dark(oklch(76% 0.02 150), oklch(42% 0.018 155));
+
+        --text-primary: light-dark(oklch(23% 0.022 158), oklch(93% 0.01 150));
+        --text-secondary: light-dark(oklch(41% 0.018 156), oklch(78% 0.012 150));
+        --text-muted: light-dark(oklch(48% 0.015 154), oklch(68% 0.012 150));
+
+        /* Primary Brand Accent (WCAG AA >= 4.5:1 on surface & on-accent) */
+        --accent: light-dark(oklch(38% 0.068 156), oklch(76% 0.09 154));
+        --accent-hover: light-dark(oklch(33% 0.072 156), oklch(81% 0.095 154));
+        --accent-soft: light-dark(oklch(93.5% 0.022 152), oklch(26.5% 0.036 155));
+        --accent-border: light-dark(oklch(82% 0.045 154), oklch(42% 0.055 155));
+        --on-accent: light-dark(oklch(99% 0 0), oklch(16% 0.025 156));
+
+        /* Semantic Feedback */
+        --danger: light-dark(oklch(48% 0.145 25), oklch(73% 0.13 24));
+        --danger-hover: light-dark(oklch(42% 0.155 25), oklch(78% 0.13 24));
+        --danger-soft: light-dark(oklch(94.5% 0.028 24), oklch(25% 0.05 24));
+        --danger-border: light-dark(oklch(82% 0.075 24), oklch(42% 0.08 24));
+        --on-danger: light-dark(oklch(99% 0 0), oklch(17% 0.04 24));
+
+        --warn: light-dark(oklch(47% 0.115 78), oklch(82% 0.11 82));
+        --warn-soft: light-dark(oklch(96% 0.042 86), oklch(26% 0.042 80));
+        --warn-border: light-dark(oklch(84% 0.085 84), oklch(44% 0.07 80));
+
+        --info: light-dark(oklch(45% 0.095 255), oklch(76% 0.09 252));
+        --info-soft: light-dark(oklch(94.5% 0.024 252), oklch(25% 0.04 255));
+        --info-border: light-dark(oklch(82% 0.055 252), oklch(42% 0.065 255));
+
+        --focus-ring: var(--accent);
+
+        /* Legacy compatibility aliases */
+        --bg: var(--bg-canvas);
+        --surface: var(--bg-surface);
+        --surface-2: var(--bg-surface-subtle);
+        --line: var(--border-default);
+        --line-2: var(--border-subtle);
+        --text: var(--text-primary);
+        --text-2: var(--text-secondary);
+        --muted: var(--text-muted);
+
+        /* === Typography === */
+        --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+        --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+        --text-xs: 0.75rem;      /* 12px */
+        --text-sm: 0.8125rem;    /* 13px */
+        --text-base: 0.875rem;   /* 14px */
+        --text-md: 0.9375rem;    /* 15px */
+        --text-lg: 1.0625rem;    /* 17px */
+        --text-xl: 1.3125rem;    /* 21px */
+
+        /* === Spacing Grid (4px base) === */
+        --space-1: 4px;
+        --space-2: 8px;
+        --space-3: 12px;
+        --space-4: 16px;
+        --space-5: 20px;
+        --space-6: 24px;
+        --space-8: 32px;
+
+        /* === Shape Lock (4 strict radii) === */
+        --radius-sm: 6px;
+        --radius-md: 10px;
+        --radius-lg: 14px;
+        --radius-pill: 999px;
+
+        /* === Elevation (subtle, tinted) === */
+        --shadow-sm: light-dark(0 1px 2px oklch(20% 0.02 155 / 6%), 0 1px 2px oklch(0% 0 0 / 28%));
+        --shadow-md: light-dark(0 8px 24px -6px oklch(20% 0.02 155 / 12%), 0 10px 28px -6px oklch(0% 0 0 / 45%));
+        --shadow-lg: light-dark(0 20px 48px -12px oklch(20% 0.02 155 / 20%), 0 24px 56px -12px oklch(0% 0 0 / 60%));
+
+        /* === Motion (critically damped curves) === */
+        --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+        --dur-fast: 120ms;
+        --dur-base: 200ms;
+
+        /* === Layout Dimensions === */
+        --sidebar-w: 244px;
+        --topbar-h: 54px;
+        --control-h: 36px;
+        --control-h-sm: 30px;
+    }
+
+    @media (prefers-contrast: more) {
+        :root {
+            --border-subtle: light-dark(oklch(75% 0.02 150), oklch(45% 0.02 155));
+            --border-default: light-dark(oklch(62% 0.02 150), oklch(58% 0.02 155));
+            --text-muted: var(--text-secondary);
+        }
+    }
+}

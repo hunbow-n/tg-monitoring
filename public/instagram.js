@@ -33,6 +33,7 @@ export function initInstagram({api, action, busy}) {
             el('br'), `Разрешения: ${a.scopes.length ? a.scopes.join(', ') : 'не удалось прочитать'}`);
         $('igDisconnect').hidden = !a || status.tokenSource === 'env';
         $('igConnect').textContent = a ? 'Переподключить' : 'Подключить';
+        if ($('igConnectDetails')) $('igConnectDetails').open = !a;
         if (a) $('igUserId').placeholder = a.id;
         for (const id of ['igPublicationsBox', 'igMediaBox']) $(id).hidden = !a;
     }
