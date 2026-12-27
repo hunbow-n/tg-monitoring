@@ -157,8 +157,9 @@ const write = async (path, body) => {
 };
 const igId = z.string().regex(/^\d{1,30}$/);
 
-// Видео с диска этого компьютера: MCP читает файл сам и передаёт байты в Monitor.
-async function uploadVideo(file) {
+// Видео с диска этого компьютера: MCP читает файл сам и передаёт байты в Monitor (в Instagram или YouTube).
+async function uploadVideo(file, target = 'instagram') {
+    const max = target === 'youtube' ? 4 * 1024 ** 3 : 1024 ** 3;
     if (!isAbsolute(file) || !['.mp4', '.mov'].includes(extname(file).toLowerCase())) return {status: 'bad_request', error: `${file}: нужен абсолютный путь к .mp4 или .mov.`};
     let info;
     try {
@@ -166,8 +167,30 @@ async function uploadVideo(file) {
     } catch {
         return {status: 'bad_request', error: `${file}: файл не найден.`};
     }
-    if (!info.isFile() || !info.size || info.size > 1024 ** 3) return {status: 'bad_request', error: `${file}: нужен файл до 1 ГБ.`};
-    return call('instagram/uploads', await openAsBlob(file), {contentType: 'video/mp4', timeout: 30 * 60_000});
+    if (!info.isFile() || !info.size || info.size > max) return {status: 'bad_request', error: `${file}: нужен файл до ${max / 1024 ** 3} ГБ.`};
+    return call(`${target}/uploads`, await openAsBlob(file), {contentType: 'video/mp4', timeout: 30 * 60_000});
+}
+
+// Поля YouTube, общие для youtube_publish и кросспоста из instagram_publish.
+const youtubeMeta = {
+    title: z.string().max(100).optional().describe('Название до 100 символов. Без него — первая строка описания'),
+    description: z.string().max(5000).optional().describe('Описание до 5000 байт; хэштеги #shorts и другие можно писать прямо в нём'),
+    tags: z.array(z.string().max(100)).max(30).optional().describe('Теги, всего до 500 символов'),
+    privacyStatus: z.enum(['public', 'unlisted', 'private']).optional().describe('По умолчанию public'),
+    madeForKids: z.boolean().optional().describe('Видео для детей (по умолчанию нет)'),
+    containsSyntheticMedia: z.boolean().optional().describe('Реалистичный контент, созданный или изменённый ИИ: YouTube требует отмечать'),
+    notifySubscribers: z.boolean().optional().describe('Уведомить подписчиков (по умолчанию да)')
+};
+
+// Публикация в YouTube: файл с диска загружается в Monitor, ссылку Monitor скачает сам.
+async function publishYoutube({path, videoUrl, ...rest}) {
+    let source = {videoUrl};
+    if (path) {
+        const uploaded = await uploadVideo(path, 'youtube');
+        if (uploaded.status !== 'ok') return uploaded;
+        source = {uploadId: uploaded.data.id};
+    }
+    return call('youtube/publications', {...rest, ...source});
 }
 
 server.registerTool('instagram_status', {
@@ -193,9 +216,13 @@ server.registerTool('instagram_publish', {
         thumbOffset: z.number().int().min(0).optional().describe('Кадр обложки рилса, мс от начала'),
         collaborators: z.array(z.string()).max(3).optional().describe('Соавторы: username без @'),
         publishAt: z.string().max(40).optional().describe('ISO-время с часовым поясом для отложенной публикации (Monitor должен быть запущен)'),
-        idempotencyKey: z.string().min(1).max(120).describe('Уникальный ключ публикации: повтор с тем же ключом не создаёт вторую')
+        idempotencyKey: z.string().min(1).max(120).describe('Уникальный ключ публикации: повтор с тем же ключом не создаёт вторую'),
+        youtube: z.object(youtubeMeta).optional().describe('Только для рилса: то же видео сразу в YouTube Shorts. Описание по умолчанию — подпись рилса. '
+            + 'Нужно право «YouTube: публиковать»; итог — в youtube_publication')
     }
-}, async ({media, ...rest}) => {
+}, async ({media, youtube, ...rest}) => {
+    if (youtube && (rest.type !== 'reel' || !(media[0].path || media[0].videoUrl)))
+        return result({status: 'bad_request', error: 'youtube: только для рилса с видео (path или videoUrl).'}, true);
     const items = [];
     for (const m of media) {
         if (m.path) {
@@ -204,7 +231,15 @@ server.registerTool('instagram_publish', {
             items.push({uploadId: uploaded.data.id});
         } else items.push(m.videoUrl ? {videoUrl: m.videoUrl} : {imageUrl: m.imageUrl, ...(m.altText ? {altText: m.altText} : {})});
     }
-    return write('instagram/publications', {...rest, media: items});
+    const instagram = await call('instagram/publications', {...rest, media: items});
+    if (instagram.status !== 'ok') return result(instagram, true);
+    if (!youtube) return result(instagram.data);
+    // Рилс уже в очереди Instagram: ошибку YouTube возвращаем рядом, не теряя результат Instagram.
+    const yt = await publishYoutube({
+        ...youtube, description: youtube.description ?? rest.caption, path: media[0].path, videoUrl: media[0].videoUrl,
+        ...(rest.publishAt ? {publishAt: rest.publishAt} : {}), idempotencyKey: `${rest.idempotencyKey}:youtube`
+    });
+    return result({instagram: instagram.data, ...(yt.status === 'ok' ? {youtube: yt.data} : {youtubeError: yt})}, yt.status !== 'ok');
 });
 
 server.registerTool('instagram_publication', {
@@ -278,5 +313,42 @@ server.registerTool('instagram_send_message', {
         + 'кто сам написал аккаунту за последние 24 часа. Только по поручению владельца.',
     inputSchema: {recipientId: igId, text: z.string().min(1).max(1000), idempotencyKey: z.string().min(1).max(120)}
 }, ({recipientId, text, idempotencyKey}) => write('instagram/messages', {recipientId, text, idempotencyKey}));
+
+// ---- YouTube ----
+const ytPublicationId = z.string().regex(/^[\w-]{1,80}$/);
+
+server.registerTool('youtube_status', {
+    description: 'Канал YouTube, подключённый к Monitor: название, id, разрешения, число загрузок в работе.'
+}, () => read('youtube'));
+
+server.registerTool('youtube_publish', {
+    description: 'Загрузить видео на канал YouTube владельца. По умолчанию это Shorts: Monitor проверит, что видео вертикальное '
+        + 'или квадратное и не длиннее 3 минут (иначе YouTube сделает обычный ролик); для обычного видео передайте shorts: false. '
+        + 'Только по прямому поручению владельца. Видео — абсолютный путь к .mp4/.mov на этом компьютере (path) или публичная ссылка (videoUrl). '
+        + 'Загрузка идёт в фоне: ответ — запись с id, итог в youtube_publication (status=published, url).',
+    inputSchema: {
+        path: z.string().max(1000).optional(),
+        videoUrl: z.string().max(2000).optional(),
+        ...youtubeMeta,
+        shorts: z.boolean().optional().describe('Проверять требования Shorts (по умолчанию да)'),
+        publishAt: z.string().max(40).optional().describe('ISO-время с часовым поясом: видео загрузится сразу приватным, а в срок его опубликует YouTube'),
+        idempotencyKey: z.string().min(1).max(120).describe('Уникальный ключ: повтор с тем же ключом не загружает второе видео')
+    }
+}, async args => {
+    if (!args.path === !args.videoUrl) return result({status: 'bad_request', error: 'Нужно одно из двух: path или videoUrl.'}, true);
+    const response = await publishYoutube(args);
+    return response.status === 'ok' ? result(response.data) : result(response, true);
+});
+
+server.registerTool('youtube_publication', {
+    description: 'Статус загрузки из youtube_publish: queued, processing (step: downloading/checking/uploading), published (videoId, url), '
+        + 'failed (error) или cancelled. Без id — список загрузок этого агента. С videoId — состояние видео на YouTube (обработка, приватность).',
+    inputSchema: {id: ytPublicationId.optional(), videoId: z.string().regex(/^[\w-]{11}$/).optional()}
+}, ({id, videoId}) => read(videoId ? `youtube/videos/${videoId}` : id ? `youtube/publications/${id}` : 'youtube/publications'));
+
+server.registerTool('youtube_publication_action', {
+    description: 'Повторить упавшую загрузку (retry) или отменить её (cancel) — по поручению владельца.',
+    inputSchema: {id: ytPublicationId, action: z.enum(['cancel', 'retry'])}
+}, ({id, action}) => write(`youtube/publications/${id}/${action}`, {}));
 
 await server.connect(new StdioServerTransport());

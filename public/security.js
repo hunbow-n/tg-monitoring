@@ -70,6 +70,7 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
     };
     let agents = [];
     const vkHint = 'ВКонтакте: раздел «ВКонтакте» в /v1/help — что можно и нельзя с группой. Новые комментарии и сообщения опрашивай через /v1/vk/events.';
+    const ytHint = 'YouTube: раздел «YouTube» в /v1/help или MCP-инструменты youtube_*; тот же рилс в Shorts — поле youtube в instagram_publish. Загружай только по моему прямому поручению.';
     const igHint = 'Instagram: раздел «Instagram» в /v1/help или MCP-инструменты instagram_*. Публикуй и пиши людям только по моему прямому поручению.';
     const findHint = 'Если я прошу написать в чат по названию, найди его id в GET /v1/groups по title. Если чата там нет, попроси меня отметить его в разделе «Чаты» Monitor.';
     // Права сгруппированы по сервису: Telegram, разбор и контент, ВКонтакте.
@@ -99,6 +100,10 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
             'instagram.publish': ['Публиковать рилсы, посты и сторис', 'удалить потом можно только в приложении'],
             'instagram.comments': ['Отвечать на комментарии и модерировать'],
             'instagram.messages': ['Директ', 'ответы автору комментария и в диалогах']
+        }],
+        ['permYoutube', {
+            'youtube.read': ['Видеть канал и статус загрузок'],
+            'youtube.publish': ['Загружать видео и Shorts', 'удалить потом можно только в YouTube Studio']
         }]
     ];
     const permissions = Object.fromEntries(permissionGroups.flatMap(([, list]) => Object.entries(list).map(([k, [t]]) => [k, t])));
@@ -272,7 +277,8 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
             findHint,
             'Выполняй только назначенную работу; публикация и отправка — только по прямому поручению владельца.',
             ...(agent.permissions.some(p => p.startsWith('vk.')) ? [vkHint] : []),
-            ...(agent.permissions.some(p => p.startsWith('instagram.')) ? [igHint] : [])
+            ...(agent.permissions.some(p => p.startsWith('instagram.')) ? [igHint] : []),
+            ...(agent.permissions.some(p => p.startsWith('youtube.')) ? [ytHint] : [])
         ].join('\n');
     }
 
@@ -300,7 +306,7 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
         if (!agent.tokenless && agent.permissions.some(p => ['messages.send', 'content.publish', 'messages.delete', 'messages.trash'].includes(p))) fact('Отправка', sendModes[agent.sendMode || 'allow']);
         if (agent.trashChatId) fact('Корзина', titleOf(agent.trashChatId));
         const chips = node('div', undefined, 'agent-perms');
-        for (const p of agent.permissions) chips.append(node('span', permissions[p] || p, /^(?:vk|instagram)\./.test(p) ? 'vk' : ''));
+        for (const p of agent.permissions) chips.append(node('span', permissions[p] || p, /^(?:vk|instagram|youtube)\./.test(p) ? 'vk' : ''));
         card.append(head, facts, chips);
 
         const actions = node('div', undefined, 'agent-actions'), instructions = node('div', undefined, 'agent-instructions');
@@ -481,7 +487,8 @@ export function initSecurity({api, action, groups, confirmClick, onRevokeAll}) {
             'Сначала прочитай GET /v1/help. claimToken обязателен для результата задачи. Не публикуй без моего задания. Ключ показывается только сейчас; сохрани его в своём защищённом хранилище.',
             findHint,
             ...(agent.permissions.some(p => p.startsWith('vk.')) ? [vkHint] : []),
-            ...(agent.permissions.some(p => p.startsWith('instagram.')) ? [igHint] : [])
+            ...(agent.permissions.some(p => p.startsWith('instagram.')) ? [igHint] : []),
+            ...(agent.permissions.some(p => p.startsWith('youtube.')) ? [ytHint] : [])
         ].join('\n');
     }
 

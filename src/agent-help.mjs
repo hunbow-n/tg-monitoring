@@ -161,6 +161,39 @@ POST /v1/instagram/messages {recipientId, text, idempotencyKey} — ответ �
 `;
 }
 
+// Раздел про YouTube (/v1/youtube).
+function youtubeSection(base) {
+    return `## YouTube: канал владельца (полномочия «YouTube: …»)
+
+Базовый адрес: ${base}/v1/youtube. Ключ тот же. Видео загружается на канал, который владелец подключил во вкладке «YouTube».
+Через MCP: youtube_publish, youtube_publication, youtube_publication_action, youtube_status; instagram_publish с полем youtube
+отправляет тот же рилс и в Instagram, и в YouTube Shorts.
+
+Отдельного API для Shorts нет: YouTube сам делает Shorts из вертикального или квадратного видео до 3 минут.
+Monitor проверяет это до загрузки (shorts: true по умолчанию) и отказывает, если видео не подойдёт; для обычного ролика — shorts: false.
+Чего нельзя через API: поставить обложку Shorts, узнать, попало ли видео в ленту Shorts. Удалить видео — в YouTube Studio.
+Лимит: около 100 загрузок в сутки на проект Google. Публикуйте только по прямому поручению владельца.
+
+GET  /v1/youtube — статус: {connected, channel: {id, title, customUrl, scopes}}. Право «YouTube: читать».
+POST /v1/youtube/uploads — тело: байты видео MP4/MOV до 4 ГБ, Content-Type: video/mp4. Ответ {id, size}. Загрузка живёт 48 часов.
+     Право «YouTube: публиковать».
+POST /v1/youtube/publications {uploadId | videoUrl, title?, description?, tags?, privacyStatus?, categoryId?, madeForKids?,
+     containsSyntheticMedia?, notifySubscribers?, shorts?, publishAt?, idempotencyKey}
+     title до 100 символов (без него — первая строка description), description до 5000 байт, tags всего до 500 символов.
+     Символы < и > YouTube не принимает, Monitor их убирает. privacyStatus: public (по умолчанию), unlisted, private.
+     madeForKids по умолчанию false. containsSyntheticMedia: true для реалистичного контента, созданного ИИ.
+     publishAt — ISO с часовым поясом: видео загружается сразу приватным, публичным его в срок сделает YouTube (Monitor может быть выключен).
+     Ответ сразу, загрузка в фоне: queued → processing (step downloading, checking, uploading) → published (videoId, url) или failed (error).
+     Обрыв связи не страшен: Monitor докачивает с места остановки. Повтор с тем же idempotencyKey вернёт ту же запись.
+GET  /v1/youtube/publications, /v1/youtube/publications/{id} — свои загрузки и их статус.
+POST /v1/youtube/publications/{id}/retry — повторить упавшую; /cancel — отменить упавшую.
+GET  /v1/youtube/videos/{videoId} — состояние видео: processing, uploadStatus, privacyStatus, publishAt, duration, views.
+
+Ошибки YouTube приходят текстом: quotaExceeded/uploadLimitExceeded — лимит на сутки, попробуйте завтра;
+«доступ отозван» — попросите владельца переподключить канал; forbidden — нет прав на канал.
+`;
+}
+
 // Описание API для внешнего ИИ-агента (Claude Code, Codex и т.п.). Без секретов — отдаётся без ключа.
 export function agentHelp(base, {tokenlessAccess = false} = {}) {
     return `# AIANT Monitor — локальный API к Telegram-чатам владельца
@@ -432,6 +465,7 @@ GET  /v1/jobs/{id}            Задача, её статус и находки.
 ${contentSection(base)}
 ${vkSection(base)}
 ${instagramSection(base)}
+${youtubeSection(base)}
 ## Ошибки
 - 401 — неверный, отозванный или просроченный ключ.
 - 403 — у ключа нет нужного полномочия, чат или адресат не разрешён, либо пост, задача или отправка назначены другому агенту.
