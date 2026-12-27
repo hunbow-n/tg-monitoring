@@ -6,7 +6,8 @@ const types = new Set(['owner.paired', 'owner.login', 'owner.password','owner.lo
     'findings.deleted', 'message.reacted', 'messages.trashed', 'message.copied',
     'vk.connected', 'vk.disconnected', 'vk.post', 'vk.comment', 'vk.message',
     'instagram.connected', 'instagram.disconnected', 'instagram.upload', 'instagram.publish', 'instagram.comment', 'instagram.comments_toggle',
-    'instagram.reply', 'instagram.hide', 'instagram.comment_delete', 'instagram.private_reply', 'instagram.message']);
+    'instagram.reply', 'instagram.hide', 'instagram.comment_delete', 'instagram.private_reply', 'instagram.message',
+    'youtube.connected', 'youtube.disconnected', 'youtube.upload', 'youtube.publish']);
 
 export function createAudit({state, persist, now = Date.now}) {
     return input => {

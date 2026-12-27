@@ -41,7 +41,7 @@ test('Read-only MCP communicates with Monitor over stdio', {skip: process.platfo
         ['delivery_status', 'edit_message', 'instagram_comments', 'instagram_conversations', 'instagram_insights', 'instagram_media',
             'instagram_moderate', 'instagram_private_reply', 'instagram_publication', 'instagram_publication_action', 'instagram_publish',
             'instagram_reply_comment', 'instagram_send_message', 'instagram_status', 'list_chats', 'list_jobs', 'monitor_status',
-            'read_history', 'resolve_chat', 'send_message']);
+            'read_history', 'resolve_chat', 'send_message', 'youtube_publication', 'youtube_publication_action', 'youtube_publish', 'youtube_status']);
     const call = async (name, args, isError = false) => {
         const result = await client.callTool({name, arguments: args});
         assert.equal(result.isError, isError);
@@ -142,4 +142,61 @@ test('MCP publishes a reel: reads the local video, uploads raw bytes, then creat
     assert.equal(notVideo.isError, true);
     assert.match(JSON.parse(notVideo.content[0].text).error, /mp4 или \.mov/);
     assert.equal(seen.length, 2, 'чужие файлы не отправляются');
+});
+
+test('MCP cross-posts a reel to YouTube Shorts: the same file goes to both, YouTube gets the caption', {skip: process.platform === 'win32'}, async t => {
+    const key = 'd'.repeat(64);
+    const seen = [];
+    const dir = await mkdtemp(join(tmpdir(), 'mcp-yt-'));
+    t.after(() => rm(dir, {recursive: true, force: true}));
+    const video = join(dir, 'reel.mp4'), bytes = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypmp42'), Buffer.alloc(64, 9)]);
+    await writeFile(video, bytes);
+    let youtubeDown = false;
+    const api = createServer(async (req, res) => {
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        const raw = Buffer.concat(chunks);
+        seen.push({url: req.url, raw});
+        const json = (data, code = 200) => res.writeHead(code, {'Content-Type': 'application/json'}).end(JSON.stringify(data));
+        if (req.url === '/v1/instagram/uploads') return json({id: 'ig-up'});
+        if (req.url === '/v1/instagram/publications') return json({id: 'ig-pub', status: 'queued'});
+        if (req.url === '/v1/youtube/uploads') return youtubeDown ? json({error: 'YouTube не подключён'}, 409) : json({id: 'yt-up'});
+        if (req.url === '/v1/youtube/publications') return json({id: 'yt-pub', status: 'queued', ...JSON.parse(raw)});
+        json({error: 'нет'}, 404);
+    }).listen(0, '127.0.0.1');
+    t.after(() => api.close());
+    await once(api, 'listening');
+    const client = new Client({name: 'monitor-test', version: '0.1.0'});
+    t.after(() => client.close());
+    await client.connect(new StdioClientTransport({
+        command: process.execPath,
+        args: [join(import.meta.dirname, 'mcp.mjs')],
+        env: {MONITOR_MCP_KEY: key, MONITOR_MCP_PORT: String(api.address().port)}
+    }));
+    const call = async (name, args) => {
+        const r = await client.callTool({name, arguments: args});
+        return {error: r.isError, data: JSON.parse(r.content[0].text)};
+    };
+
+    const both = await call('instagram_publish', {type: 'reel', caption: 'Рилс\n#ai', media: [{path: video}], idempotencyKey: 'r1', youtube: {containsSyntheticMedia: true}});
+    assert.equal(both.error, false);
+    assert.deepEqual({ig: both.data.instagram.id, yt: both.data.youtube.id}, {ig: 'ig-pub', yt: 'yt-pub'});
+    assert.deepEqual(seen.map(s => s.url), ['/v1/instagram/uploads', '/v1/instagram/publications', '/v1/youtube/uploads', '/v1/youtube/publications']);
+    assert.deepEqual(seen[2].raw, bytes, 'в YouTube уходит тот же файл');
+    assert.deepEqual(JSON.parse(seen[3].raw), {description: 'Рилс\n#ai', containsSyntheticMedia: true, idempotencyKey: 'r1:youtube', uploadId: 'yt-up'});
+
+    youtubeDown = true;
+    const partial = await call('instagram_publish', {type: 'reel', media: [{path: video}], idempotencyKey: 'r2', youtube: {title: 'T'}});
+    assert.equal(partial.error, true);
+    assert.equal(partial.data.instagram.id, 'ig-pub', 'результат Instagram не теряется');
+    assert.match(partial.data.youtubeError.error, /не подключён/);
+
+    const photo = await call('instagram_publish', {type: 'image', media: [{imageUrl: 'https://a/1.jpg'}], idempotencyKey: 'p1', youtube: {}});
+    assert.equal(photo.error, true);
+    assert.match(photo.data.error, /только для рилса/);
+
+    const direct = await call('youtube_publish', {videoUrl: 'https://cdn.example/v.mp4', title: 'Shorts', idempotencyKey: 'y1'});
+    assert.equal(direct.error, false);
+    assert.equal(direct.data.videoUrl, 'https://cdn.example/v.mp4');
+    assert.equal((await call('youtube_publish', {title: 'x', idempotencyKey: 'y2'})).error, true, 'без видео не публикуется');
 });

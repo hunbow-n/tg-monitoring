@@ -2,6 +2,7 @@ import {sourceSections} from './source-sections.mjs';
 import {initContent} from './content.js';
 import {initVk} from './vk.js';
 import {initInstagram} from './instagram.js';
+import {initYoutube} from './youtube.js';
 import {initSecurity, ownerSession, signedOut} from './security.js';
 
 const $ = id => document.getElementById(id);
@@ -151,7 +152,7 @@ function changed(name, data) {
 }
 
 // ---- Вкладки и первые шаги ----
-const TABS = ['findings', 'rules', 'chats', 'content', 'vk', 'instagram', 'outgoing', 'tools', 'agents', 'settings'];
+const TABS = ['findings', 'rules', 'chats', 'content', 'vk', 'instagram', 'youtube', 'outgoing', 'tools', 'agents', 'settings'];
 const ALIASES = {connection: 'settings', llmBox: 'settings', read: 'chats'};
 let activeTab = '';
 
@@ -1225,10 +1226,12 @@ async function init() {
     await action(loadContent);
     await action(loadVk);
     await action(loadInstagram);
+    const loadYoutube = initYoutube({api, action, busy});
+    await action(loadYoutube);
     setInterval(() => {
         // Фоновый опрос молчит при ошибках: недоступность сервера видна в шапке.
         if (document.hidden || !token) return;
-        for (const load of [loadRules, loadFindings, loadOutbox, loadContent, loadVk, loadInstagram]) load().catch(() => {
+        for (const load of [loadRules, loadFindings, loadOutbox, loadContent, loadVk, loadInstagram, loadYoutube]) load().catch(() => {
         });
     }, 5000);
 }

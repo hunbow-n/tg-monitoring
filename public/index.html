@@ -23,6 +23,7 @@
         <a href="#content" data-tab="content">Контент <span id="contentBadge" class="badge" hidden></span></a>
         <a href="#vk" data-tab="vk">ВКонтакте <span id="vkBadge" class="badge" hidden></span></a>
         <a href="#instagram" data-tab="instagram">Instagram</a>
+        <a href="#youtube" data-tab="youtube">YouTube</a>
         <a href="#outgoing" data-tab="outgoing">Отправка</a>
         <a href="#tools" data-tab="tools">Сервис</a>
         <a href="#agents" data-tab="agents">Агенты</a>
@@ -478,6 +479,40 @@
             <div id="igMedia"></div>
         </section>
     </div>
+    <!-- ===== YouTube ===== -->
+    <div class="tab" data-tab="youtube">
+        <section id="ytConnection">
+            <div class="head-row"><h2>Канал YouTube</h2>
+                <button id="ytRefresh" class="secondary small">Обновить</button>
+            </div>
+            <p id="ytStatus" class="muted">Загрузка…</p>
+            <form id="ytConnectForm">
+                <div id="ytClientFields">
+                    <label>Client ID<input id="ytClientId" autocomplete="off" placeholder="1234…apps.googleusercontent.com"></label>
+                    <label>Client secret<input id="ytClientSecret" type="password" autocomplete="off" placeholder="GOCSPX-…"></label>
+                </div>
+                <p class="muted">Нужен OAuth-клиент типа «Desktop app» из Google Cloud: включите YouTube Data API v3, на экране согласия
+                    добавьте себя в тестировщики и нажмите «Publish app» (иначе доступ слетает через 7 дней), затем Credentials →
+                    OAuth client ID → Desktop app. Можно задать в .env (YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET) — тогда поля оставьте пустыми.
+                    После «Подключить» откроется окно Google: выберите канал и разрешите доступ. Ключ канала хранится только в private.</p>
+                <div class="actions">
+                    <button id="ytConnect">Подключить</button>
+                    <button id="ytDisconnect" type="button" class="secondary" hidden>Отключить</button>
+                    <span id="ytConnectInfo" role="status"></span></div>
+            </form>
+            <details class="more">
+                <summary>Что умеет агент в YouTube</summary>
+                <p class="muted">Загружать видео и Shorts на канал сразу или с отложенной публикацией (её выполняет сам YouTube),
+                    в том числе тот же рилс, что уходит в Instagram. Перед загрузкой Monitor проверяет, что видео станет Shorts:
+                    вертикальное или квадратное и не длиннее 3 минут. Обложку Shorts через API поставить нельзя, удалить видео —
+                    в YouTube Studio. Права выдаются во вкладке «Агенты».</p>
+            </details>
+        </section>
+        <section id="ytPublicationsBox" hidden>
+            <h2>Загрузки через Monitor</h2>
+            <div id="ytPublications"></div>
+        </section>
+    </div>
     <div class="tab" data-tab="outgoing">
         <section>
             <h2>Сообщение от вашего аккаунта</h2>
@@ -594,6 +629,7 @@
                         </details>
                     </fieldset>
                     <fieldset id="permInstagram"><legend>Instagram</legend></fieldset>
+                    <fieldset id="permYoutube"><legend>YouTube</legend></fieldset>
                 </div>
 
                 <h3>В каких чатах Telegram</h3>

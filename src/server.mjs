@@ -56,6 +56,9 @@ import {installVkRoutes} from './vk/routes.mjs';
 import {createInstagramClient} from './instagram/api.mjs';
 import {createInstagram} from './instagram/service.mjs';
 import {installInstagramRoutes} from './instagram/routes.mjs';
+import {createYoutubeClient} from './youtube/api.mjs';
+import {createYoutube} from './youtube/service.mjs';
+import {installYoutubeRoutes} from './youtube/routes.mjs';
 
 // Корень проекта: .env, private/ и public/ лежат уровнем выше src/.
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -1247,6 +1250,22 @@ const instagramService = createInstagram({
 installInstagramRoutes({app, route, instagram: instagramService, audit});
 if (instagramEnvToken() && !instagramState.account) instagramService.connect().then(() => instagramService.start(), e => logError('instagram connect', e));
 else instagramService.start();
+
+// YouTube: OAuth-клиент «Desktop app» из .env (YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET) или из интерфейса;
+// ключ канала (refresh token) хранится только в private.
+const youtubeState = read('youtube.json', {});
+const youtubeEnvClient = () => {
+    if (protectedMode) return null;
+    const clientId = (process.env.YOUTUBE_CLIENT_ID || '').trim(), clientSecret = (process.env.YOUTUBE_CLIENT_SECRET || '').trim();
+    return clientId && clientSecret ? {clientId, clientSecret} : null;
+};
+const youtubeService = createYoutube({
+    state: youtubeState, persist: () => save('youtube.json', youtubeState), yt: createYoutubeClient(),
+    uploadsDir: path.join(dir, 'youtube-uploads'), envClient: youtubeEnvClient, log: logError,
+    onConnected: c => audit({type: 'youtube.connected', actorId: 'owner', result: 'ok', recipientId: c.id})
+});
+installYoutubeRoutes({app, route, youtube: youtubeService, audit});
+youtubeService.start();
 const contentTimer = setInterval(() => {
     content.tick();
     void contentWorker.tick();
@@ -2265,6 +2284,7 @@ async function stop() {
     clearInterval(contentTimer);
     vkService.stop();
     instagramService.stop();
+    youtubeService.stop();
     deadline = 0;
     server.close();
     if (client) await client.disconnect();
